@@ -1,4 +1,21 @@
-3D weapon models in this folder are derived from the Kenney "Blaster Kit" (CC0 1.0 Public Domain).
-Source: https://kenney.nl/assets/blaster-kit (downloaded 2026-12-18, v2.1).
-Modifications for Real War: recoloured palettes (palette remap), PBR metal/rough factors, added emissive mask texture.
-The environment lighting map in assets/env/studio_ibl.ktx was generated procedurally for this project (cmgen from an original HDRI), no third-party licence.
+3D models in this folder (mk17_pulse.glb, raptor50.glb, hornet9.glb, drone_quad.glb) are ORIGINAL procedural works
+authored for Real War (Kotlin + Jetpack Compose + Filament gltfio; no Unity / Unreal assets are used).
+Generator: tools/ui3d/forge.py + tools/ui3d/build_models.py (geometry, PBR materials, embedded procedural PNG textures).
+License of the shipped files: original project work (no third-party licence, no attribution required).
+
+Lineage / credit note:
+  Earlier revisions of mk17_pulse.glb, raptor50.glb and hornet9.glb (2026-12-18) were recoloured derivatives of the
+  Kenney "Blaster Kit" (CC0 1.0 Public Domain) — https://kenney.nl/assets/blaster-kit (v2.1, downloaded 2026-12-18).
+  Those Kenney-derived meshes were fully replaced on 2026-12-19 by original models that keep the same weapon identities
+  (MK-17 PULSE balanced carbine, RAPTOR-50 long precision rail rifle, HORNET-9 compact autocarbine), the dark graphite +
+  bone/steel + single ember-orange (#FF6B19) palette and the file names. Credit to Kenney (kenney.nl) for the CC0 kit that
+  defined the original silhouettes and palette; no Kenney mesh, UV or texture data is contained in the current files.
+  drone_quad.glb is an original quadcopter design (no third-party source).
+
+Embedded textures (generated procedurally at build time, original):
+  detail_base.png 256x256  micro-detail baseColor multiplier (brushed streaks / wear)
+  detail_mr.png   256x256  metallic-roughness micro-variation (G roughness, B metallic)
+  carbon_base.png 128x128  2x2 twill carbon-fibre weave albedo (RAPTOR-50 forend, rotor blades)
+
+The environment lighting map in assets/env/studio_ibl.ktx was generated procedurally for this project (cmgen from an
+original HDRI), no third-party licence. Full inventory, hashes and validation: docs/ASSETS.md.

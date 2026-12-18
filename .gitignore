@@ -40,3 +40,7 @@ keystore.properties
 *.iml
 .DS_Store
 *.log
+
+# ---- Python tooling caches ----
+__pycache__/
+*.pyc
