@@ -3,6 +3,7 @@ package com.realwar.app
 import com.realwar.app.ar.ArGameRulesUi
 import com.realwar.app.ar.ArGameSnapshot
 import com.realwar.app.ar.ArPlayerUi
+import com.realwar.app.ar.ArPickupUi
 import com.realwar.app.data.Weapons
 import com.realwar.core.net.ControlPacket
 import com.realwar.core.net.WireCodec
@@ -163,11 +164,13 @@ class ArModelsTest {
                 i, "OPERATOR" + "X".repeat(8), i % 2, i == 1, true, 100, 24, 23, true, i == 1,
                 weaponId = 1, damagePerHit = 50, fireCooldownMs = 900, reloadMs = 1800,
                 magSize = 8, ammoLeft = 0, reloadStartHostNs = farFuture - 1_800_000_000L, reloadEndHostNs = farFuture,
+                reserveAmmo = 999,
             )
         }
+        val pickups = (1..4).map { ArPickupUi(it, it % 2, -12.34f, 18.76f, it % 2 == 0) }
         val snap = ArGameSnapshot(
-            GamePhase.PLAYING, 300_000, 0, 0, null, 9, ArGameRulesUi(mode = "TEAM_DEATHMATCH"),
-            mapOf(0 to 25, 1 to 21), players,
+            GamePhase.PLAYING, 300_000, 0, 0, null, 9, ArGameRulesUi(mode = "TEAM_DEATHMATCH", pickupsEnabled = true),
+            mapOf(0 to 25, 1 to 21), players, pickups,
         )
         val wire = WireCodec.encode(ControlPacket(1, "game_state", mapOf("s" to snap.toCompactMap())))
         assertTrue("worst-case 8-player ammo game_state is ${wire.size} bytes (max ${WireCodec.MAX_PACKET_BYTES})", wire.size <= WireCodec.MAX_PACKET_BYTES)
@@ -176,6 +179,37 @@ class ArModelsTest {
         val back = ArGameSnapshot.fromCompactMap(sMap, selfId = 1, hostId = 1)!!
         assertEquals(8, back.players.size)
         assertTrue(back.players.all { it.magSize == 8 && it.ammoLeft == 0 && it.reloadStartHostNs == farFuture - 1_800_000_000L && it.reloadEndHostNs == farFuture })
+    }
+
+    @Test fun pickupsReserveAndEndOfMatchStatsRoundTrip() {
+        val players = (1..8).map { i ->
+            ArPlayerUi(
+                i, "OPERATOR" + "X".repeat(8), i % 2, i == 1, true, 100, 24, 23, true, i == 1,
+                weaponId = 2, magSize = 24, ammoLeft = 3, reserveAmmo = 48,
+                shotsFired = 9999, shotsHit = 4321, damageDealt = 99999, damageTaken = 99999,
+                medkitsUsed = 99, ammoPacksUsed = 99, bestStreak = 99,
+            )
+        }
+        val pickups = listOf(ArPickupUi(1, 0, -2.4f, 3.0f, true), ArPickupUi(2, 1, 2.4f, 3.0f, false))
+        val live = ArGameSnapshot(GamePhase.PLAYING, 1, 2, null, null, 1, ArGameRulesUi(pickupsEnabled = true), emptyMap(), players, pickups)
+        val liveBack = ArGameSnapshot.fromCompactMap(MiniJson.parseObject(MiniJson.stringify(live.toCompactMap())), 1, 1)!!
+        val pkWire = WireCodec.encode(ControlPacket(1, "pickups", live.pickupsToWire()))
+        val pkDecoded = WireCodec.decode(pkWire) as ControlPacket
+        assertEquals(pickups, ArGameSnapshot.pickupsFromWire(pkDecoded.data))
+        assertTrue(liveBack.rules.pickupsEnabled)
+        assertTrue(liveBack.players.all { it.reserveAmmo == 48 && it.ammoLeft == 3 })
+
+        val ended = live.copy(phase = GamePhase.ENDED)
+        val wire = WireCodec.encode(ControlPacket(1, "game_state", mapOf("s" to ended.toCompactMap())))
+        assertTrue("worst-case ENDED stats game_state is ${wire.size} bytes", wire.size <= WireCodec.MAX_PACKET_BYTES)
+        val decoded = WireCodec.decode(wire) as ControlPacket
+        val sMap = (decoded.data["s"] as Map<*, *>).entries.associate { it.key.toString() to it.value }
+        val back = ArGameSnapshot.fromCompactMap(sMap, 1, 1)!!
+        val p = back.players.first()
+        assertEquals(99999, p.damageDealt)
+        assertEquals(99, p.medkitsUsed)
+        assertEquals(99, p.bestStreak)
+        assertEquals(43, p.accuracyPct)
     }
 
     @Test fun weaponMetaCarriesGunMotionBaselines() {

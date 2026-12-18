@@ -134,6 +134,7 @@ import com.realwar.app.ui.theme.Rw
 import com.realwar.app.ui.theme.RwCutSmall
 import com.realwar.core.game.GamePhase
 import com.realwar.core.net.UdpTransport
+import com.realwar.core.net.RoomCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -346,7 +347,7 @@ private fun ArHud(
     val context = LocalContext.current
     var exitConfirm by remember { mutableStateOf(false) }
     var selectedLink by remember { mutableStateOf(if (preferHost) ArLinkMode.UDP_HOST else ArLinkMode.UDP_CLIENT) }
-    var hostAddress by remember { mutableStateOf(graph.settings.lastHostAddress.ifBlank { "192.168.1.100" }) }
+    var hostAddress by remember { mutableStateOf(graph.settings.lastHostAddress) }
     var portText by remember { mutableStateOf(graph.settings.hostPort.toString()) }
     var permNote by remember { mutableStateOf<String?>(null) }
     var pendingNearby by remember { mutableStateOf<ArLinkMode?>(null) }
@@ -617,12 +618,13 @@ private fun ArLobbyHud(
                         val ips = remember { UdpTransport.localIpv4Addresses() }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
+                                val code = ips.firstNotNullOfOrNull { RoomCode.encode(it) }
                                 Text(
-                                    "IPv4 ${ips.joinToString("  ·  ").ifEmpty { "no LAN IPv4 — enable Wi-Fi/hotspot" }}",
-                                    style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                    color = if (ips.isEmpty()) Rw.Amber else Rw.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    if (code != null) "ROOM CODE  $code" else "No Wi-Fi / hotspot address — connect first",
+                                    style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                                    color = if (code == null) Rw.Amber else Rw.Signal, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                FlatTag("UDP port ${portText.ifBlank { "47800" }}", Rw.Muted)
+                                FlatTag("Friends type this code to join  ·  IPv4 ${ips.firstOrNull() ?: "—"}  ·  port ${portText.ifBlank { "47800" }}", Rw.Muted)
                             }
                             EmberField(portText, onPortText, Modifier.width(58.dp), textSize = 13)
                             Spacer(Modifier.width(8.dp))
@@ -631,7 +633,7 @@ private fun ArLobbyHud(
                     }
                     ArLinkMode.UDP_CLIENT -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "host ip", textSize = 13)
+                            EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "room code or host ip", textSize = 13)
                             Spacer(Modifier.width(6.dp))
                             EmberField(portText, onPortText, Modifier.width(54.dp), textSize = 13)
                             Spacer(Modifier.width(8.dp))
@@ -661,6 +663,9 @@ private fun ArLobbyHud(
                     state.clock?.let { FlatTag(String.format(Locale.US, "RTT %.1fms", it.lastRttMs), Rw.Muted) }
                     Spacer(Modifier.width(8.dp))
                     FlatTag(if (state.isHost) "HOST #${state.localId}" else "CLIENT #${state.localId}", Rw.TextSoft)
+                }
+                state.roomCode?.let { code ->
+                    Text("ROOM CODE  $code", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Rw.Signal, maxLines = 1)
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -866,8 +871,13 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
     Column(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (magSize > 0) {
             Row(verticalAlignment = Alignment.Bottom) {
+                val reserve = self?.reserveAmmo ?: -1
                 Text(
-                    if (reloading) "RELOADING" else "$ammoLeft / $magSize",
+                    when {
+                        reloading -> "RELOADING"
+                        reserve >= 0 -> "$ammoLeft / $reserve"
+                        else -> "$ammoLeft / $magSize"
+                    },
                     style = if (reloading) MonoM.copy(fontSize = 12.sp) else MonoL.copy(fontSize = 17.sp, lineHeight = 18.sp),
                     color = when {
                         reloading -> Rw.Amber
@@ -880,7 +890,7 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
             Spacer(Modifier.height(4.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val canReload = canAct && magSize > 0 && !reloading && ammoLeft < magSize
+            val canReload = canAct && magSize > 0 && !reloading && ammoLeft < magSize && (self?.reserveAmmo ?: -1) != 0
             if (canReload) {
                 ArReloadChip(urgent = ammoLeft <= 0, onClick = { controller.reload() })
             }
@@ -909,6 +919,38 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
         )
         FlatTag(if (lockReasons.isEmpty()) "AIM AT TARGET  ·  TAP FIRE" else "FIRE LOCKED: ${lockReasons.joinToString(" · ")}", if (lockReasons.isEmpty()) Rw.Muted else Rw.Signal)
     }
+    // Pickup compass: nearest medkit / ammo crate you can use, with a turn arrow.
+    if (g.phase == GamePhase.PLAYING && self?.alive == true) {
+        state.pickupHint?.let { hint ->
+            val bearing = state.pickupBearingDeg ?: 0f
+            val arrow = when {
+                bearing < -100f || bearing > 100f -> "↓"
+                bearing < -20f -> "←"
+                bearing > 20f -> "→"
+                else -> "↑"
+            }
+            val isMed = hint.startsWith("MEDKIT")
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 52.dp).clip(RwCutSmall).background(RwSheet)
+                    .border(1.dp, if (isMed) Rw.Success else Rw.Amber, RwCutSmall).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(arrow, style = MonoL.copy(fontSize = 16.sp, lineHeight = 17.sp), color = if (isMed) Rw.Success else Rw.Amber)
+                Spacer(Modifier.width(6.dp))
+                Text(hint, style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp), color = Rw.Text)
+            }
+        }
+    }
+    val flashAge = SystemClock.uptimeMillis() - state.pickupFlashAtMs
+    if (state.pickupFlashText != null && flashAge in 0..1600) {
+        val med = state.pickupFlashText.startsWith("MEDKIT")
+        Text(
+            state.pickupFlashText,
+            style = DisplayL.copy(fontSize = 24.sp, lineHeight = 25.sp),
+            color = (if (med) Rw.Success else Rw.Amber).copy(alpha = (1f - flashAge / 1600f).coerceIn(0f, 1f)),
+            modifier = Modifier.align(Alignment.Center).padding(bottom = 120.dp),
+        )
+    }
     state.marker?.let { m ->
         val col = when (m.kind) {
             com.realwar.app.ar.ArMarkerKind.KILL -> Rw.Signal
@@ -926,7 +968,7 @@ private fun ArMatchEndOverlay(g: ArGameSnapshot, state: ArUiState, graph: AppGra
     val isFfa = g.rules.mode == "FREE_FOR_ALL"
     val won = if (isFfa) g.winnerPlayerId == state.localId else g.winnerTeam == selfTeam
     val draw = g.winnerTeam == null && g.winnerPlayerId == null
-    EmberSheet(Modifier.fillMaxWidth(0.82f).height(238.dp)) {
+    EmberSheet(Modifier.fillMaxWidth(0.86f).height(286.dp)) {
         Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
             Column(Modifier.weight(1f)) {
                 Box(Modifier.width(32.dp).height(3.dp).background(if (won) Rw.Success else if (draw) Rw.Amber else Rw.Danger))
@@ -941,6 +983,24 @@ private fun ArMatchEndOverlay(g: ArGameSnapshot, state: ArUiState, graph: AppGra
                     if (isFfa) "FREE FOR ALL  ·  ${formatClockMs(g.elapsedMs)}" else "ALPHA ${g.teamScores[0] ?: 0} — ${g.teamScores[1] ?: 0} BRAVO  ·  ${formatClockMs(g.elapsedMs)}",
                     Rw.Muted,
                 )
+                if (self != null) {
+                    Spacer(Modifier.height(10.dp))
+                    FlatTag("YOUR MATCH REPORT", Rw.TextSoft)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ArStat("${self.kills}/${self.deaths}", "K / D")
+                        ArStat("${self.accuracyPct}%", "ACCURACY")
+                        ArStat("${self.damageDealt}", "DMG DEALT")
+                        ArStat("${self.damageTaken}", "DMG TAKEN")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ArStat("${self.shotsHit}/${self.shotsFired}", "HITS / SHOTS")
+                        ArStat("${self.bestStreak}", "BEST STREAK")
+                        ArStat("${self.medkitsUsed}", "MEDKITS")
+                        ArStat("${self.ammoPacksUsed}", "AMMO PACKS")
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 if (state.isHost) {
                     Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -956,23 +1016,31 @@ private fun ArMatchEndOverlay(g: ArGameSnapshot, state: ArUiState, graph: AppGra
             Spacer(Modifier.width(20.dp))
             Box(Modifier.width(1.dp).fillMaxHeight().background(Rw.LineSoft))
             Spacer(Modifier.width(18.dp))
-            Column(Modifier.width(230.dp).fillMaxHeight()) {
+            Column(Modifier.width(270.dp).fillMaxHeight()) {
                 FlatTag("STANDINGS", Rw.Muted)
                 Spacer(Modifier.height(5.dp))
                 g.players
                     .sortedWith(if (isFfa) compareByDescending<ArPlayerUi> { it.kills } else compareBy<ArPlayerUi> { it.team }.thenByDescending { it.kills })
-                    .take(6).forEachIndexed { i, p ->
+                    .take(8).forEachIndexed { i, p ->
                         if (i > 0) Hairline(Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("#${i + 1}", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = if (i == 0) Rw.Signal else Rw.Muted, modifier = Modifier.width(24.dp))
                             Box(Modifier.size(6.dp).clip(CircleShape).background(if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo))
                             Spacer(Modifier.width(6.dp))
                             Text(p.name + if (p.id == state.localId) " (YOU)" else "", style = BodyS.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 14.sp), color = Rw.Text, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("${p.kills} K · ${p.deaths} D", style = MonoM.copy(fontSize = 11.sp), color = Rw.Muted)
+                            Text("${p.kills} K · ${p.deaths} D · ${p.damageDealt} DMG", style = MonoM.copy(fontSize = 11.sp), color = Rw.Muted)
                         }
                     }
             }
         }
+    }
+}
+
+@Composable
+private fun ArStat(value: String, label: String) {
+    Column(Modifier.width(78.dp)) {
+        Text(value, style = MonoL.copy(fontSize = 16.sp, lineHeight = 17.sp), color = Rw.Text, maxLines = 1)
+        Text(label, style = MicroTech, color = Rw.Muted, maxLines = 1)
     }
 }
 

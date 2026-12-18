@@ -77,6 +77,8 @@ class SoundEngine(context: Context) {
     fun elimination() { play(R.raw.elimination, 0.9f); vibrate(longArrayOf(0, 30, 50, 60), intArrayOf(0, 200, 0, 255)) }
     fun damage() { play(R.raw.damage, 0.8f); vibrate(longArrayOf(0, 70, 30, 70), intArrayOf(0, 180, 0, 220)) }
     fun respawn() { play(R.raw.respawn, 0.65f) }
+    /** Medkit / ammo pickup: bright respawn chime, pitched up, plus a short double tick. */
+    fun pickup() { play(R.raw.respawn, 0.75f, 1.35f); vibrate(longArrayOf(0, 18, 40, 18), intArrayOf(0, 160, 0, 160)) }
     fun matchStart() { play(R.raw.match_start, 0.85f) }
     fun matchEnd() { play(R.raw.match_end, 0.9f) }
     fun coolingAlert() { play(R.raw.cooling_alert, 0.6f) }

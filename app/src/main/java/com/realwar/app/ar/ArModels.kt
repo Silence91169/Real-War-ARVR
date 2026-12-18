@@ -32,7 +32,24 @@ data class ArPlayerUi(
     val ammoLeft: Int = 0,
     val reloadStartHostNs: Long = 0L,
     val reloadEndHostNs: Long = 0L,
-)
+    /** Spare rounds outside the magazine; -1 = unlimited. */
+    val reserveAmmo: Int = -1,
+    /** End-of-match stats (sent only once the match has ENDED to keep live packets small). */
+    val shotsFired: Int = 0,
+    val shotsHit: Int = 0,
+    val damageDealt: Int = 0,
+    val damageTaken: Int = 0,
+    val medkitsUsed: Int = 0,
+    val ammoPacksUsed: Int = 0,
+    val bestStreak: Int = 0,
+) {
+    val accuracyPct: Int get() = if (shotsFired <= 0) 0 else (shotsHit * 100 + shotsFired / 2) / shotsFired
+}
+
+/** A pickup in the shared (poster) frame. type: 0 = MEDKIT, 1 = AMMO. */
+data class ArPickupUi(val id: Int, val type: Int, val x: Float, val z: Float, val active: Boolean) {
+    val isMedkit: Boolean get() = type == 0
+}
 
 data class ArGameRulesUi(
     val mode: String = "TEAM_DEATHMATCH",
@@ -43,6 +60,7 @@ data class ArGameRulesUi(
     val matchDurationMs: Long = 300_000,
     val killsToWin: Int = 25,
     val friendlyFire: Boolean = false,
+    val pickupsEnabled: Boolean = false,
 )
 
 data class ArGameSnapshot(
@@ -55,6 +73,7 @@ data class ArGameSnapshot(
     val rules: ArGameRulesUi,
     val teamScores: Map<Int, Int>,
     val players: List<ArPlayerUi>,
+    val pickups: List<ArPickupUi> = emptyList(),
 ) {
     fun toCompactMap(): Map<String, Any?> = linkedMapOf(
         "phase" to phase.name,
@@ -66,23 +85,36 @@ data class ArGameSnapshot(
         "r" to mapOf(
             "mode" to rules.mode, "hp" to rules.health, "dmg" to rules.damagePerHit,
             "cd" to rules.fireCooldownMs, "resp" to rules.respawnDelayMs, "dur" to rules.matchDurationMs,
-            "win" to rules.killsToWin, "ff" to rules.friendlyFire,
+            "win" to rules.killsToWin, "ff" to rules.friendlyFire, "pk" to rules.pickupsEnabled,
         ),
         "ts" to teamScores.mapKeys { it.key.toString() },
         "p" to players.map {
             linkedMapOf<String, Any?>(
                 "i" to it.id, "n" to it.name, "t" to it.team, "h" to it.health, "a" to it.alive,
                 "k" to it.kills, "d" to it.deaths,
-                "w" to it.weaponId, "dmg" to it.damagePerHit, "cd" to it.fireCooldownMs,
             ).also { pm ->
-                // Omit legacy/default ammo keys so 8-player game_state stays inside one UDP packet.
-                if (it.magSize > 0) {
+                if (phase != GamePhase.ENDED) {
+                    pm["w"] = it.weaponId; pm["dmg"] = it.damagePerHit; pm["cd"] = it.fireCooldownMs
+                }
+                if (phase == GamePhase.ENDED) {
+                    // Match report: stats replace live ammo state (keeps one UDP packet for 8 players).
+                    pm["sf"] = it.shotsFired; pm["sh"] = it.shotsHit
+                    pm["dd"] = it.damageDealt; pm["dt"] = it.damageTaken
+                    pm["mk"] = it.medkitsUsed; pm["ap"] = it.ammoPacksUsed; pm["bs"] = it.bestStreak
+                } else if (it.magSize > 0) {
+                    // Omit legacy/default ammo keys so 8-player game_state stays inside one UDP packet.
                     pm["mg"] = it.magSize
                     pm["am"] = it.ammoLeft
                     if (it.reloadEndHostNs > 0L) pm["re"] = it.reloadEndHostNs
+                    if (it.reserveAmmo >= 0) pm["rs"] = it.reserveAmmo
                 }
             }
         },
+    )
+
+    /** Pickups travel in their own small "pickups" control packet (game_state is near the UDP limit). */
+    fun pickupsToWire(): Map<String, Any?> = mapOf(
+        "pu" to pickups.map { listOf(it.id, it.type, (it.x * 100f).toInt(), (it.z * 100f).toInt(), if (it.active) 1 else 0) },
     )
 
     companion object {
@@ -97,6 +129,7 @@ data class ArGameSnapshot(
                 fireCooldownMs = rLong("cd", 450), respawnDelayMs = rLong("resp", 3000),
                 matchDurationMs = rLong("dur", 300_000), killsToWin = rInt("win", 25),
                 friendlyFire = (r["ff"] as? Boolean) ?: false,
+                pickupsEnabled = (r["pk"] as? Boolean) ?: false,
             )
             val scores = LinkedHashMap<Int, Int>()
             (m["ts"] as? Map<*, *>)?.forEach { (k, v) -> k?.toString()?.toIntOrNull()?.let { scores[it] = (v as? Number)?.toInt() ?: 0 } }
@@ -121,6 +154,14 @@ data class ArGameSnapshot(
                     ammoLeft = if (magSize > 0) ((pm["am"] as? Number)?.toInt() ?: magSize).coerceIn(0, magSize) else 0,
                     reloadEndHostNs = if (magSize > 0 && reloadEnd > 0L) reloadEnd else 0L,
                     reloadStartHostNs = if (magSize > 0 && reloadEnd > 0L) (reloadEnd - reloadMs * 1_000_000L).coerceAtLeast(0L) else 0L,
+                    reserveAmmo = if (magSize > 0) ((pm["rs"] as? Number)?.toInt() ?: -1).coerceAtLeast(-1) else -1,
+                    shotsFired = (pm["sf"] as? Number)?.toInt() ?: 0,
+                    shotsHit = (pm["sh"] as? Number)?.toInt() ?: 0,
+                    damageDealt = (pm["dd"] as? Number)?.toInt() ?: 0,
+                    damageTaken = (pm["dt"] as? Number)?.toInt() ?: 0,
+                    medkitsUsed = (pm["mk"] as? Number)?.toInt() ?: 0,
+                    ammoPacksUsed = (pm["ap"] as? Number)?.toInt() ?: 0,
+                    bestStreak = (pm["bs"] as? Number)?.toInt() ?: 0,
                 )
             }
             return ArGameSnapshot(
@@ -130,6 +171,22 @@ data class ArGameSnapshot(
                 winnerTeam = (m["wt"] as? Number)?.toInt(), winnerPlayerId = (m["wp"] as? Number)?.toInt(),
                 matchSequence = (m["ms"] as? Number)?.toInt() ?: 0, rules = rules, teamScores = scores, players = players,
             )
+        }
+
+        fun pickupsFromWire(m: Map<String, Any?>): List<ArPickupUi> {
+            val pickups = ArrayList<ArPickupUi>()
+            (m["pu"] as? List<*>)?.forEach { raw ->
+                val l = raw as? List<*> ?: return@forEach
+                if (l.size < 5) return@forEach
+                val id = (l[0] as? Number)?.toInt() ?: return@forEach
+                val type = ((l[1] as? Number)?.toInt() ?: return@forEach).coerceIn(0, 1)
+                val x = ((l[2] as? Number)?.toFloat() ?: return@forEach) / 100f
+                val z = ((l[3] as? Number)?.toFloat() ?: return@forEach) / 100f
+                if (!x.isFinite() || !z.isFinite()) return@forEach
+                pickups += ArPickupUi(id, type, x, z, ((l[4] as? Number)?.toInt() ?: 0) != 0)
+                if (pickups.size >= 32) return pickups
+            }
+            return pickups
         }
     }
 }
@@ -188,4 +245,11 @@ data class ArUiState(
     val cooldownFraction: Float = 0f,
     val feed: List<String> = emptyList(),
     val lastVetoSummary: String? = null,
+    /** Room code clients type to join this host (UDP host only). */
+    val roomCode: String? = null,
+    /** Nearest useful pickup, e.g. "MEDKIT 2.4 m" with a bearing in degrees (negative = left). */
+    val pickupHint: String? = null,
+    val pickupBearingDeg: Float? = null,
+    val pickupFlashAtMs: Long = 0L,
+    val pickupFlashText: String? = null,
 )

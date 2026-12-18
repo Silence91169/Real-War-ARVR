@@ -40,6 +40,8 @@ import com.realwar.core.game.GameMode
 import com.realwar.core.game.GamePhase
 import com.realwar.core.game.GameRules
 import com.realwar.core.game.GameSnapshot
+import com.realwar.core.game.PickupLayout
+import com.realwar.core.game.PickupType
 import com.realwar.core.hit.EvidenceFlags
 import com.realwar.core.hit.HitPolicy
 import com.realwar.core.hit.HostClaimVerifier
@@ -70,6 +72,7 @@ import com.realwar.core.net.ShotEventPacket
 import com.realwar.core.net.Transport
 import com.realwar.core.net.TransportRole
 import com.realwar.core.net.UdpTransport
+import com.realwar.core.net.RoomCode
 import com.realwar.core.pose.PoseHistoryBuffer
 import com.realwar.core.pose.PoseRecord
 import com.realwar.core.pose.TrackingState
@@ -245,6 +248,10 @@ class ArController(
     // Per-client weapon ids announced by clients ("loadout" control) for the next hostStartMatch.
     private val peerWeaponIds = ConcurrentHashMap<Int, String>()
     @Volatile private var announcedLoadout: String? = null
+    // Medkit / ammo pickups (host-authoritative; clients receive a "pickups" control packet).
+    @Volatile private var pickupsState: List<ArPickupUi> = emptyList()
+    @Volatile private var pickupFlashAtMs = 0L
+    @Volatile private var pickupFlashText: String? = null
 
     // Feedback
     @Volatile private var marker: ArMarker? = null
@@ -524,11 +531,12 @@ class ArController(
             val e = gameEngine ?: return
             try {
                 e.tick(now)
+                val collected = collectPickupsOnHost(e, now)
                 val snap = e.snapshot(now)
                 val ui = snapshotToUi(snap)
                 gameSnapshot = ui
                 val interval = if (snap.phase == GamePhase.ENDED) 1_000_000_000L else 250_000_000L
-                if (now - lastGameBroadcastNs >= interval) {
+                if (collected || now - lastGameBroadcastNs >= interval) {
                     lastGameBroadcastNs = now
                     broadcastGameState(ui)
                 }
@@ -567,16 +575,20 @@ class ArController(
         lastShotSeq = 0
         poseSeq = 0
         if (!mode.isHost && !mode.nearby && hostAddress.isBlank()) {
-            addFeed("ENTER HOST IPv4 FIRST")
+            addFeed("ENTER THE ROOM CODE FIRST")
             return
         }
+        // Clients may type the host's room code (e.g. "K8RT-3QA") or a plain IPv4 address.
+        val joinAddress = if (!mode.isHost && !mode.nearby) {
+            RoomCode.resolveJoinInput(hostAddress) ?: run { addFeed("ROOM CODE NOT RECOGNISED"); publishState(); return }
+        } else hostAddress
         val localId = if (mode.isHost) 1 else 2 + Random().nextInt(200)
         try {
             val t: Transport = if (mode.nearby) {
                 NearbyTransport(appContext, if (mode.isHost) TransportRole.HOST else TransportRole.CLIENT, settings.callsign)
             } else {
                 if (mode.isHost) UdpTransport(TransportRole.HOST, port)
-                else UdpTransport(TransportRole.CLIENT, port, hostAddress)
+                else UdpTransport(TransportRole.CLIENT, port, joinAddress)
             }
             transport = t
             val node = RoomNode(
@@ -587,7 +599,7 @@ class ArController(
             room = node
             node.start()
             telemetry.logEvent("ar_room_start", mapOf("mode" to mode.name, "localId" to localId, "host" to hostAddress, "port" to port))
-            addFeed(if (mode.isHost) "ROOM OPEN — SHARE YOUR IPv4" else "LINKING TO HOST…")
+            addFeed(if (mode.isHost) "ROOM OPEN — SHARE YOUR ROOM CODE" else "LINKING TO HOST…")
         } catch (t: Throwable) {
             addFeed("ROOM FAILED: ${t.message}")
             telemetry.logEvent("ar_room_error", mapOf("stage" to "start", "error" to t.message))
@@ -651,8 +663,12 @@ class ArController(
             mode = if (isFfa) GameMode.FREE_FOR_ALL else GameMode.TEAM_DEATHMATCH, maxPlayers = 8, teamCount = 2,
             health = 100, damagePerHit = weapon.damage, fireCooldownMs = weapon.cooldownMs, respawnDelayMs = 3000,
             matchDurationMs = 300_000, killsToWin = if (isFfa) 15 else 25, friendlyFire = false,
+            // Finite ammo: spawn with 3 spare magazines; AMMO crates add 2 more. Medkits heal 50.
+            reserveMags = 3, pickupsEnabled = true, medkitHeal = 50, ammoPickupMags = 2,
+            pickupRespawnMs = 20_000, pickupRadiusMeters = 0.9f,
         )
         val engine = GameEngine(rules)
+        engine.setPickupSpots(PickupLayout.default())
         val loadouts = LinkedHashMap<Int, String>()
         st.players.forEach { p ->
             // Host uses its own equipped weapon; each client's announced loadout (default MK-17)
@@ -690,6 +706,7 @@ class ArController(
         matchRunning = false
         gameEngine = null
         gameSnapshot = null
+        pickupsState = emptyList()
         r.hostSetMatchRunning(false)
         r.broadcastControl("match_closed", emptyMap())
         addFeed("MATCH CLOSED")
@@ -704,9 +721,10 @@ class ArController(
             rules = ArGameRulesUi(
                 mode = r.mode.name, health = r.health, damagePerHit = r.damagePerHit, fireCooldownMs = r.fireCooldownMs,
                 respawnDelayMs = r.respawnDelayMs, matchDurationMs = r.matchDurationMs, killsToWin = r.killsToWin,
-                friendlyFire = r.friendlyFire,
+                friendlyFire = r.friendlyFire, pickupsEnabled = r.pickupsEnabled,
             ),
             teamScores = snap.teamScores,
+            pickups = snap.pickups.map { ArPickupUi(it.id, if (it.type == PickupType.MEDKIT) 0 else 1, it.x, it.z, it.active) },
             players = snap.players.map { p ->
                 ArPlayerUi(
                     id = p.id, name = p.name, team = p.team, isHost = p.id == 1, alive = p.alive, health = p.health,
@@ -714,13 +732,59 @@ class ArController(
                     weaponId = p.weaponId, damagePerHit = p.damagePerHit, fireCooldownMs = p.fireCooldownMs,
                     reloadMs = p.reloadMs, magSize = p.magSize, ammoLeft = p.ammoLeft,
                     reloadStartHostNs = p.reloadStartHostNs, reloadEndHostNs = p.reloadEndHostNs,
+                    reserveAmmo = p.reserveAmmo,
+                    shotsFired = p.shotsFired, shotsHit = p.shotsHit,
+                    damageDealt = p.damageDealt, damageTaken = p.damageTaken,
+                    medkitsUsed = p.medkitsUsed, ammoPacksUsed = p.ammoPacksUsed, bestStreak = p.bestStreak,
                 )
             },
         )
     }
 
     private fun broadcastGameState(snap: ArGameSnapshot) {
-        room?.broadcastControl("game_state", mapOf("s" to snap.toCompactMap()))
+        val r = room ?: return
+        r.broadcastControl("game_state", mapOf("s" to snap.toCompactMap()))
+        pickupsState = snap.pickups
+        if (snap.pickups.isNotEmpty() && snap.phase == GamePhase.PLAYING) {
+            r.broadcastControl("pickups", snap.pickupsToWire())
+        }
+    }
+
+    /**
+     * Host only: every player whose latest shared-frame pose is fresh walks over pickups. Uses the
+     * host's own pose histories (the same data that verifies hits), never a client's claim.
+     */
+    private fun collectPickupsOnHost(e: GameEngine, nowElapsedNs: Long): Boolean {
+        if (e.phase != GamePhase.PLAYING || !e.rules.pickupsEnabled) return false
+        val r = room ?: return false
+        val hostNow = r.localNowHostSynced()
+        var any = false
+        for (id in e.playerIds()) {
+            val rec = (if (id == r.localId) selfHistory.latest() else poseTrackers[id]?.latest()) ?: continue
+            if (rec.tracking != TrackingState.TRACKING) continue
+            if (Geometry.absDiffLong(hostNow, rec.timeNs) > 1_000_000_000L) continue
+            val body = settings.bodyCalibration.estimateCapsule(rec.pose).base
+            val events = e.tryCollectPickups(id, body.x, body.z, nowElapsedNs)
+            for (ev in events) {
+                any = true
+                val medkit = ev.type == PickupType.MEDKIT
+                telemetry.logEvent("pickup", mapOf("player" to id, "pickup" to ev.pickupId, "type" to ev.type.name, "amount" to ev.amount))
+                if (id == r.localId) onLocalPickup(medkit, ev.amount)
+                else r.broadcastControl("pickup_event", mapOf("p" to id, "t" to if (medkit) 0 else 1, "a" to ev.amount))
+                addFeed("${nameOf(id)} GRABBED ${if (medkit) "MEDKIT" else "AMMO"}")
+            }
+        }
+        return any
+    }
+
+    private fun onLocalPickup(medkit: Boolean, amount: Int) {
+        mainHandler.post {
+            sound.pickup()
+            pickupFlashAtMs = SystemClock.uptimeMillis()
+            pickupFlashText = if (medkit) "MEDKIT  +$amount HP" else "AMMO  +$amount ROUNDS"
+            addFeed(if (medkit) "MEDKIT +$amount HP" else "AMMO +$amount")
+            publishState()
+        }
     }
 
     // ------------------------------------------------------------------ firing path
@@ -794,7 +858,8 @@ class ArController(
         if (matchRunning && !roomIsHost && r != null) {
             if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
                 predictedAmmoLeft = clientKnownAmmo - 1
-                if (predictedAmmoLeft <= 0) {
+                // Only predict an auto-reload when spare rounds remain (finite reserve can be empty).
+                if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
                     predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
                 }
             }
@@ -1065,7 +1130,7 @@ class ArController(
                 "game_state" -> if (!roomIsHost) {
                     val raw = packet.data["s"] as? Map<*, *> ?: return
                     val m = raw.entries.associate { it.key.toString() to it.value }
-                    val snap = ArGameSnapshot.fromCompactMap(m, local, r.hostPlayerId) ?: return
+                    val snap = ArGameSnapshot.fromCompactMap(m, local, r.hostPlayerId)?.copy(pickups = pickupsState) ?: return
                     val prevRunning = matchRunning
                     val prev = gameSnapshot
                     gameSnapshot = snap
@@ -1084,9 +1149,22 @@ class ArController(
                     lastMatchPhaseForSound = snap.phase
                     publishState()
                 }
+                "pickups" -> if (!roomIsHost && packet.senderId == r.hostPlayerId) {
+                    val list = ArGameSnapshot.pickupsFromWire(packet.data)
+                    pickupsState = list
+                    gameSnapshot = gameSnapshot?.copy(pickups = list)
+                }
+                "pickup_event" -> if (!roomIsHost && packet.senderId == r.hostPlayerId) {
+                    val who = (packet.data["p"] as? Number)?.toInt() ?: return
+                    val medkit = ((packet.data["t"] as? Number)?.toInt() ?: 0) == 0
+                    val amount = (packet.data["a"] as? Number)?.toInt() ?: 0
+                    if (who == local) onLocalPickup(medkit, amount)
+                    else { addFeed("${nameOf(who)} GRABBED ${if (medkit) "MEDKIT" else "AMMO"}"); publishState() }
+                }
                 "match_closed" -> if (!roomIsHost) {
                     matchRunning = false
                     gameSnapshot = null
+                    pickupsState = emptyList()
                     addFeed("HOST CLOSED THE MATCH")
                     publishState()
                 }
@@ -1553,7 +1631,55 @@ class ArController(
             val col = if (p.team == 0) floatArrayOf(0.24f, 0.84f, 1.0f, 0.72f) else floatArrayOf(1.0f, 0.42f, 0.17f, 0.72f)
             out += RenderCapsule(baseAr, cap.radius, cap.height, col)
         }
+        // Pickups: glowing floating canisters at waist height (poster is mounted at eye level,
+        // so waist is ~0.6 m below the shared origin). Medkit = green/white, ammo = brass/amber.
+        val snap = gameSnapshot
+        if (snap != null && snap.phase == GamePhase.PLAYING) {
+            val bob = (kotlin.math.sin(nowElapsedNs / 1_000_000_000.0 * 2.4) * 0.05).toFloat()
+            for (pk in snap.pickups) {
+                if (!pk.active) continue
+                val baseShared = Vec3(pk.x, PICKUP_BASE_Y + bob, pk.z)
+                val baseAr = sharedFrame.sharedToAr(Pose(baseShared, Quat.IDENTITY))?.position ?: continue
+                val col = if (pk.isMedkit) floatArrayOf(0.25f, 1.0f, 0.45f, 0.95f) else floatArrayOf(1.0f, 0.72f, 0.18f, 0.95f)
+                out += RenderCapsule(baseAr, 0.16f, 0.42f, col)
+                // Soft floor ring marker so players can find it from across the room.
+                val ringAr = sharedFrame.sharedToAr(Pose(Vec3(pk.x, PICKUP_FLOOR_Y, pk.z), Quat.IDENTITY))?.position
+                if (ringAr != null) out += RenderCapsule(ringAr, 0.45f, 0.9f, floatArrayOf(col[0], col[1], col[2], 0.18f))
+            }
+        }
         return out
+    }
+
+    /** Nearest active pickup the local player can use, as label + horizontal bearing (deg, - = left). */
+    private fun pickupHint(snap: ArGameSnapshot?, localId: Int, cam: CameraModel?): Pair<String, Float>? {
+        if (snap == null || cam == null || snap.phase != GamePhase.PLAYING) return null
+        val self = snap.players.firstOrNull { it.id == localId } ?: return null
+        if (!self.alive) return null
+        val needHealth = self.health < 100
+        val needAmmo = self.magSize > 0 && self.reserveAmmo in 0..self.magSize
+        val pos = cam.pose.position
+        val fwd = cam.pose.forward
+        val fx = fwd.x; val fz = fwd.z
+        val fl = kotlin.math.sqrt(fx * fx + fz * fz)
+        if (fl < 1e-3f) return null
+        var best: Pair<String, Float>? = null
+        var bestD = Float.MAX_VALUE
+        for (pk in snap.pickups) {
+            if (!pk.active) continue
+            if (pk.isMedkit && !needHealth) continue
+            if (!pk.isMedkit && !needAmmo) continue
+            val dx = pk.x - pos.x; val dz = pk.z - pos.z
+            val d = kotlin.math.sqrt(dx * dx + dz * dz)
+            if (d < bestD) {
+                bestD = d
+                // Signed angle from camera forward to pickup direction, around +Y (left negative).
+                val cross = (fx * dz - fz * dx) / fl
+                val dot = (fx * dx + fz * dz) / fl
+                val deg = Math.toDegrees(kotlin.math.atan2(cross.toDouble(), dot.toDouble())).toFloat()
+                best = "${if (pk.isMedkit) "MEDKIT" else "AMMO"} ${String.format(java.util.Locale.US, "%.1f", d)} m" to deg
+            }
+        }
+        return best
     }
 
     private fun logTelemetrySecond(nowElapsed: Long, hostFrameNs: Long, cameraShared: Pose?, decision: ThermalDecision) {
@@ -1659,6 +1785,10 @@ class ArController(
             val cam = frame?.camera
             val det = lastDetectorCapture?.frame
             val markerNow = marker?.takeIf { SystemClock.uptimeMillis() - it.atMs < 1200 }
+            val hint = pickupHint(snap, localId, cam)
+            val code = if (roomIsHost && linkMode == ArLinkMode.UDP_HOST) {
+                UdpTransport.localIpv4Addresses().firstNotNullOfOrNull { RoomCode.encode(it) }
+            } else null
             _state.value = ArUiState(
                 phase = when {
                     sessionError != null -> "ERROR"
@@ -1688,6 +1818,8 @@ class ArController(
                 matchRunning = matchRunning, game = snap, selfTeam = rows.firstOrNull { it.isSelf }?.team ?: 0,
                 marker = markerNow, firePulseAtMs = firePulseAtMs, damageFlashAtMs = damageFlashAtMs,
                 cooldownFraction = cooldown, feed = feed.toList(), lastVetoSummary = lastVetoSummary,
+                roomCode = code, pickupHint = hint?.first, pickupBearingDeg = hint?.second,
+                pickupFlashAtMs = pickupFlashAtMs, pickupFlashText = pickupFlashText,
             )
         }
     }
@@ -1696,5 +1828,8 @@ class ArController(
 
     companion object {
         private const val TAG = "ArController"
+        /** Shared-frame heights relative to the eye-level poster centre. */
+        private const val PICKUP_BASE_Y = -0.75f
+        private const val PICKUP_FLOOR_Y = -1.45f
     }
 }
