@@ -167,6 +167,39 @@ object HitResolver {
         }
         candidates.sortWith(compareBy<GeometryCandidate> { it.distanceMeters }.thenBy { it.playerId })
 
+        // 1b. Non-target bodies still physically block the shot. A dead player (still standing in
+        // the room, out of the game) or a teammate (friendly fire off) can never take damage, but the
+        // ray must not pass through them and damage a live enemy standing behind them. Blockers use
+        // the strict body capsule (no aim slack) so only a genuine line-through-the-body blocks.
+        if (candidates.isNotEmpty()) {
+            val nearest = candidates[0].distanceMeters
+            for (peer in peerList) {
+                if (peer.playerId == shot.shooterId) continue
+                val nonTarget = !peer.alive || (!policy.friendlyFire && peer.team == shot.shooterTeam)
+                if (!nonTarget) continue
+                val sampled = histories.getValue(peer.playerId).sampleAt(shot.frameTimeNs) ?: continue
+                if (sampled.tracking != TrackingState.TRACKING) continue
+                val body = peer.calibration.estimateCapsule(sampled.pose)
+                val t = Geometry.rayCapsuleIntersection(ray, body) ?: continue
+                if (t >= policy.minTargetDistanceMeters && t < nearest) {
+                    return HitResolution(
+                        verdict = Verdict.MISS,
+                        targetId = null,
+                        targetDistanceMeters = null,
+                        candidates = candidates,
+                        detectorVeto = null,
+                        depthVeto = null,
+                        rayOrigin = ray.origin,
+                        rayDirection = ray.unitDirection,
+                        evidenceFlags = EvidenceFlags.GEOMETRY,
+                        detectorFrameAgeMs = null,
+                        summary = "MISS_BLOCKED_BY_NON_TARGET_BODY:player=${peer.playerId}" +
+                            (if (!peer.alive) ":dead" else ":teammate"),
+                    )
+                }
+            }
+        }
+
         if (candidates.isEmpty()) {
             return HitResolution(
                 verdict = Verdict.MISS,

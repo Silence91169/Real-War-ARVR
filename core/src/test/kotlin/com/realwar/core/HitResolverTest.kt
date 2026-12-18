@@ -257,13 +257,55 @@ class HitResolverTest {
         assertEquals(Verdict.HIT, farRes.verdict)
         assertEquals(3, farRes.targetId)
 
-        // Teammate at 5m, enemy at 9m: geometry selects enemy behind, detector sees teammate -> OTHER_PLAYER_AT_CROSSHAIR block.
+        // Teammate at 5m, enemy at 9m: the teammate's body blocks the line of fire geometrically
+        // (before any detector evidence is needed), so the enemy behind is never damaged.
         val teammateNear = peer(id = 2, team = 0, pose = nearPose)
         val enemyFar = peer(id = 3, team = 1, pose = farPose)
         val detTeammateOnly = DetectorFrame(frameTime, TestWorld.W, TestWorld.H, listOf(TestWorld.detectionFor(TestWorld.projectedBox(cam, nearPose), 0.005f)))
         val blockRes = HitResolver.resolve(shot(detTeammateOnly), listOf(teammateNear, enemyFar))
-        assertEquals(Verdict.BLOCKED_BYSTANDER, blockRes.verdict)
-        assertTrue(blockRes.summary.contains("OTHER_PLAYER"))
+        assertEquals(Verdict.MISS, blockRes.verdict)
+        assertNull(blockRes.targetId)
+        assertTrue(blockRes.summary.contains("BLOCKED_BY_NON_TARGET_BODY"))
+        assertTrue(blockRes.summary.contains("teammate"))
+    }
+
+    /**
+     * Owner rule (A/B/C): B shoots A after A has died. A is still physically standing but out of the
+     * game. C must never lose health from that shot, even when C stands right behind A.
+     */
+    @Test fun shootingDeadPlayerNeverDamagesLivePlayerBehindThem() {
+        val aPose = TestWorld.targetPose(0f, -5f)
+        val cPose = TestWorld.targetPose(0f, -9f)
+        val deadA = peer(id = 2, team = 1, pose = aPose, alive = false)
+        val liveC = peer(id = 3, team = 2, pose = cPose)
+        // Geometry only (no detector/depth evidence): the host re-verification path.
+        val geomOnly = HitPolicy(detector = DetectorVetoPolicy(noDetectionPolicy = NoDetectionPolicy.LENIENT))
+        val res = HitResolver.resolve(shot(), listOf(deadA, liveC), geomOnly)
+        assertEquals(Verdict.MISS, res.verdict)
+        assertNull(res.targetId)
+        assertTrue(res.summary, res.summary.contains("BLOCKED_BY_NON_TARGET_BODY:player=2:dead"))
+
+        // With A alive again (respawned), A is the one who gets hit, never C.
+        val aliveA = deadA.copy(alive = true)
+        val hitA = HitResolver.resolve(shot(), listOf(aliveA, liveC), geomOnly)
+        assertEquals(Verdict.HIT, hitA.verdict)
+        assertEquals(2, hitA.targetId)
+
+        // C standing clear of A (off to the side) is unaffected: shooting at C still hits C.
+        val cSide = peer(id = 3, team = 2, pose = TestWorld.targetPose(0f, -9f))
+        val aAside = peer(id = 2, team = 1, pose = TestWorld.targetPose(3f, -5f), alive = false)
+        val hitC = HitResolver.resolve(shot(), listOf(aAside, cSide), geomOnly)
+        assertEquals(Verdict.HIT, hitC.verdict)
+        assertEquals(3, hitC.targetId)
+    }
+
+    @Test fun deadPlayerBehindTargetDoesNotBlock() {
+        val target = peer(id = 2, team = 1, pose = TestWorld.targetPose(0f, -5f))
+        val deadBehind = peer(id = 3, team = 2, pose = TestWorld.targetPose(0f, -9f), alive = false)
+        val geomOnly = HitPolicy(detector = DetectorVetoPolicy(noDetectionPolicy = NoDetectionPolicy.LENIENT))
+        val res = HitResolver.resolve(shot(), listOf(target, deadBehind), geomOnly)
+        assertEquals(Verdict.HIT, res.verdict)
+        assertEquals(2, res.targetId)
     }
 
     @Test fun detectorAtCrosshairMustMatchTargetNotSomeoneElse() {
