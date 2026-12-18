@@ -1,5 +1,5 @@
-63eeeb941bf3bfc01c9b42acfcc3d0b1cb59b482c095ed5af83c68f8d509885c  app/build/outputs/apk/release/app-release.apk
-213a132077eb8d9d7fe6ccf7de19f916cb496e11ba8f113d532d2e933ff3a5c4  app/build/outputs/apk/debug/app-debug.apk
+c8920e1135aa07285283f3b00735054eb3c82a37b08f4a178c57868d7f7d089d  app/build/outputs/apk/release/app-release.apk
+451d580b2d3a0928ab65df8bf834e0dc84d763eec1d174cdc73e5b84f90b139c  app/build/outputs/apk/debug/app-debug.apk
 0ab51a75b6dfbd66442fa211fb30ccf63baf8f4f47bb0045fa66cf66a5a897f1  print/poster_main_A3.pdf
 19b9288850d113af843d8137e2d633841129a832c7dce60d9147aeda3f25d19c  print/poster_far_A3.pdf
 6c8574455908cc13abc100e1892441d317914b6f0326a284a29c211cf5fc35ee  app/src/main/assets/models/yolo26n.tflite
