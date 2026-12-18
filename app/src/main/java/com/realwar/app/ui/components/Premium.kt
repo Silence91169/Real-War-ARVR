@@ -123,6 +123,18 @@ fun WeaponThumb(weaponId: String, modifier: Modifier = Modifier) {
     val res = when (weaponId) {
         "raptor" -> R.drawable.thumb_raptor
         "hornet" -> R.drawable.thumb_hornet
+        "vx9" -> R.drawable.thumb_vx9
+        "bravo45" -> R.drawable.thumb_bravo45
+        "kodiak" -> R.drawable.thumb_kodiak
+        "vespa" -> R.drawable.thumb_vespa
+        "warden" -> R.drawable.thumb_warden
+        "ar556" -> R.drawable.thumb_ar556
+        "talon" -> R.drawable.thumb_talon
+        "kestrel" -> R.drawable.thumb_kestrel
+        "hammer12" -> R.drawable.thumb_hammer12
+        "breacher" -> R.drawable.thumb_breacher
+        "sentinel" -> R.drawable.thumb_sentinel
+        "anvil" -> R.drawable.thumb_anvil
         else -> R.drawable.thumb_mk17
     }
     Image(

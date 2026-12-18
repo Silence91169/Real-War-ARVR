@@ -104,6 +104,8 @@ data class HitResolution(
     val evidenceFlags: Int,
     val detectorFrameAgeMs: Long?,
     val summary: String,
+    /** True when the ray enters the target's capsule in its top [HitResolver.HEAD_ZONE_METERS] (the head). */
+    val headshot: Boolean = false,
 ) {
     val isHit: Boolean get() = verdict == Verdict.HIT
     val blocked: Boolean get() = verdict == Verdict.BLOCKED_BYSTANDER || verdict == Verdict.BLOCKED_NO_PERSON || verdict == Verdict.BLOCKED_OCCLUDER
@@ -286,6 +288,9 @@ object HitResolver {
             }
         }
 
+        val hitY = ray.origin.y + ray.unitDirection.y * target.distanceMeters
+        val headshot = verdict == Verdict.HIT &&
+            hitY >= target.capsule.base.y + target.capsule.height - HEAD_ZONE_METERS
         return HitResolution(
             verdict = verdict,
             targetId = target.playerId,
@@ -297,9 +302,13 @@ object HitResolver {
             rayDirection = ray.unitDirection,
             evidenceFlags = flags,
             detectorFrameAgeMs = frameAgeNs?.div(1_000_000L),
-            summary = summary,
+            summary = if (headshot) "$summary:HEADSHOT" else summary,
+            headshot = headshot,
         )
     }
+
+    /** Top of the body capsule that counts as the head (≈ crown to chin, plus a little slack). */
+    const val HEAD_ZONE_METERS = 0.28f
 
     private fun invalidShot(shot: ShotRequest): HitResolution {
         val p = shot.camera.pose.position

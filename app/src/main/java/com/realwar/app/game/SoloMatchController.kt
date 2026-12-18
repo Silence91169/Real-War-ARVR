@@ -215,7 +215,7 @@ class SoloMatchController(
         // training weapon so difficulty does not swing with the player's armory choice.
         engine.addPlayer(
             1, settings.callsign, team = 1,
-            damagePerHit = weapon.damage, fireCooldownMs = weapon.cooldownMs, weaponId = weaponIndex,
+            damagePerHit = weapon.damage, fireCooldownMs = weapon.cooldownMs, weaponId = weaponIndex, rangeM = weapon.rangeM,
         )
         botSims.forEach {
             engine.addPlayer(
@@ -604,13 +604,20 @@ class SoloMatchController(
         var engineAccepted = false
         if (resolution.verdict == Verdict.HIT && resolution.targetId != null) {
             val target = resolution.targetId!!
-            val apply = engine.applyHit(1, target, seq, now(), requireAuthorizedShot = true)
+            val apply = engine.applyHit(
+                1, target, seq, now(), requireAuthorizedShot = true,
+                distanceMeters = resolution.targetDistanceMeters ?: 0f, headshot = resolution.headshot,
+            )
             engineAccepted = apply.accepted
             if (apply.accepted) {
                 marker = if (apply.eliminated) HitMarkerKind.KILL else HitMarkerKind.HIT
                 markerTarget = target
                 val name = names[target] ?: "TARGET"
-                feedText = if (apply.eliminated) "YOU ELIMINATED $name" else "HIT $name  -${apply.damage}"
+                feedText = when {
+                    apply.eliminated -> if (apply.headshot) "HEADSHOT! YOU ELIMINATED $name" else "YOU ELIMINATED $name"
+                    apply.headshot -> "HEADSHOT $name  -${apply.damage}"
+                    else -> "HIT $name  -${apply.damage}"
+                }
                 feedTone = if (apply.eliminated) FeedTone.KILL else FeedTone.HIT
                 if (apply.eliminated) sound.elimination() else sound.hitConfirm()
             }

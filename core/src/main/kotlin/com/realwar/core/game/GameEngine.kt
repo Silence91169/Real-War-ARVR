@@ -114,6 +114,7 @@ data class PlayerState(
     val medkitsUsed: Int = 0,
     val ammoPacksUsed: Int = 0,
     val bestStreak: Int = 0,
+    val headshots: Int = 0,
 ) {
     val score: Int get() = kills * 100 + shotsHit * 10
     val accuracy: Float get() = if (shotsFired <= 0) 0f else shotsHit.toFloat() / shotsFired
@@ -142,6 +143,7 @@ data class HitApplyResult(
     val eliminated: Boolean = false,
     val matchEnded: Boolean = false,
     val eventSeq: Long = 0,
+    val headshot: Boolean = false,
 )
 
 /**
@@ -150,6 +152,28 @@ data class HitApplyResult(
  * clock so it can be unit tested and replayed.
  */
 class GameEngine(val rules: GameRules) {
+    companion object {
+        const val HEADSHOT_MULTIPLIER = 1.5f
+        /** Damage at or beyond twice the effective range. */
+        const val MIN_FALLOFF = 0.5f
+
+        /**
+         * Realistic damage model: full damage out to the weapon's effective range, then linear
+         * falloff to 50 % at twice the range (shotguns hit hard up close, rifles keep their punch).
+         * Headshots multiply by 1.5. Always at least 1 for a positive base.
+         */
+        fun damageFor(base: Int, rangeM: Float, distanceMeters: Float, headshot: Boolean): Int {
+            if (base <= 0) return 0
+            var f = 1f
+            if (rangeM > 0f && distanceMeters.isFinite() && distanceMeters > rangeM) {
+                val t = ((distanceMeters - rangeM) / rangeM).coerceIn(0f, 1f)
+                f = 1f - (1f - MIN_FALLOFF) * t
+            }
+            if (headshot) f *= HEADSHOT_MULTIPLIER
+            return Math.round(base * f).coerceAtLeast(1)
+        }
+    }
+
     private class MutablePlayer(
         val id: Int,
         var name: String,
@@ -161,6 +185,8 @@ class GameEngine(val rules: GameRules) {
         var magSize: Int = 0,
         var reloadMs: Long = 0L,
         var connected: Boolean = true,
+        /** Effective range (m) for damage falloff; 0 = no falloff. */
+        var rangeM: Float = 0f,
     ) {
         var health: Int = 100
         var alive: Boolean = true
@@ -181,6 +207,7 @@ class GameEngine(val rules: GameRules) {
         var ammoPacksUsed: Int = 0
         var streak: Int = 0
         var bestStreak: Int = 0
+        var headshots: Int = 0
     }
 
     private class MutablePickup(val spot: PickupSpot) {
@@ -194,7 +221,7 @@ class GameEngine(val rules: GameRules) {
 
     private fun resetStats(p: MutablePlayer) {
         p.damageDealt = 0; p.damageTaken = 0; p.medkitsUsed = 0; p.ammoPacksUsed = 0
-        p.streak = 0; p.bestStreak = 0
+        p.streak = 0; p.bestStreak = 0; p.headshots = 0
     }
 
     private val players = LinkedHashMap<Int, MutablePlayer>()
@@ -224,6 +251,7 @@ class GameEngine(val rules: GameRules) {
         weaponId: Int = 0,
         magSize: Int = 0,
         reloadMs: Long = 0L,
+        rangeM: Float = 0f,
     ): Boolean {
         if (phase != GamePhase.LOBBY) return false
         if (id !in 1..254 || players.size >= rules.maxPlayers) return false
@@ -253,6 +281,7 @@ class GameEngine(val rules: GameRules) {
             fireCooldownMs = fireCooldownMs.coerceAtLeast(0L),
             magSize = magSize.coerceAtLeast(0),
             reloadMs = reloadMs.coerceAtLeast(0L),
+            rangeM = if (rangeM.isFinite()) rangeM.coerceAtLeast(0f) else 0f,
         ).also {
             it.health = rules.health
             it.ammoLeft = if (it.magSize > 0) it.magSize else 0
@@ -441,6 +470,10 @@ class GameEngine(val rules: GameRules) {
         shotSeq: Int,
         nowNs: Long,
         requireAuthorizedShot: Boolean = false,
+        /** Host-verified shooter-to-target distance (m) for damage falloff; <= 0 = unknown (full damage). */
+        distanceMeters: Float = 0f,
+        /** Host-verified head hit: x[HEADSHOT_MULTIPLIER] damage. */
+        headshot: Boolean = false,
     ): HitApplyResult {
         if (phase != GamePhase.PLAYING) return HitApplyResult(false, reason = "NOT_PLAYING")
         processReloads(nowNs)
@@ -462,8 +495,9 @@ class GameEngine(val rules: GameRules) {
         }
         processedHits[key] = true
 
-        val damage = shooter.damagePerHit.coerceAtLeast(0)
+        val damage = damageFor(shooter.damagePerHit, shooter.rangeM, distanceMeters, headshot)
         shooter.shotsHit++
+        if (headshot) shooter.headshots++
         val dealt = minOf(damage, target.health)
         target.health = (target.health - damage).coerceAtLeast(0)
         shooter.damageDealt += dealt
@@ -498,7 +532,7 @@ class GameEngine(val rules: GameRules) {
         }
         return HitApplyResult(
             accepted = true, damage = damage, targetHealth = target.health,
-            eliminated = eliminated, matchEnded = matchEnded, eventSeq = lastSeq,
+            eliminated = eliminated, matchEnded = matchEnded, eventSeq = lastSeq, headshot = headshot,
         )
     }
 
@@ -627,6 +661,7 @@ class GameEngine(val rules: GameRules) {
         reserveAmmo = p.reserve,
         damageDealt = p.damageDealt, damageTaken = p.damageTaken,
         medkitsUsed = p.medkitsUsed, ammoPacksUsed = p.ammoPacksUsed, bestStreak = p.bestStreak,
+        headshots = p.headshots,
     )
 
     // ------------------------------------------------------------------ pickups

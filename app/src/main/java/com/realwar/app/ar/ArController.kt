@@ -46,6 +46,7 @@ import com.realwar.core.hit.EvidenceFlags
 import com.realwar.core.hit.HitPolicy
 import com.realwar.core.hit.HostClaimVerifier
 import com.realwar.core.hit.HitResolver
+import com.realwar.core.hit.HitResolution
 import com.realwar.core.hit.PeerHitInput
 import com.realwar.core.hit.ShotRequest
 import com.realwar.core.hit.Verdict
@@ -244,6 +245,7 @@ class ArController(
     private var lastGameBroadcastNs = 0L
     private var lastLocalFireHostNs = Long.MIN_VALUE
     @Volatile private var lastClaimSeq = -1
+    @Volatile private var lastClaimHeadshot = false
     @Volatile private var lastClaimTarget = -1
     // Per-client weapon ids announced by clients ("loadout" control) for the next hostStartMatch.
     private val peerWeaponIds = ConcurrentHashMap<Int, String>()
@@ -679,7 +681,7 @@ class ArController(
             engine.addPlayer(
                 p.id, p.name, team = p.team, isBot = false,
                 damagePerHit = spec.damage, fireCooldownMs = spec.cooldownMs, weaponId = Weapons.indexOf(spec.id),
-                magSize = spec.magSize, reloadMs = spec.reloadMs,
+                magSize = spec.magSize, reloadMs = spec.reloadMs, rangeM = spec.rangeM,
             )
         }
         val now = SystemClock.elapsedRealtimeNanos()
@@ -736,6 +738,7 @@ class ArController(
                     shotsFired = p.shotsFired, shotsHit = p.shotsHit,
                     damageDealt = p.damageDealt, damageTaken = p.damageTaken,
                     medkitsUsed = p.medkitsUsed, ammoPacksUsed = p.ammoPacksUsed, bestStreak = p.bestStreak,
+                    headshots = p.headshots,
                 )
             },
         )
@@ -1017,9 +1020,15 @@ class ArController(
             val targetId: Int = resolution.targetId!!
             when {
                 matchRunning && roomIsHost -> {
-                    val res = gameEngine?.applyHit(localId, targetId, shot.shotSeq, r?.localNowHostSynced() ?: triggerHostNs, requireAuthorizedShot = true)
+                    val res = gameEngine?.applyHit(
+                        localId, targetId, shot.shotSeq, r?.localNowHostSynced() ?: triggerHostNs, requireAuthorizedShot = true,
+                        distanceMeters = resolution.targetDistanceMeters ?: 0f, headshot = resolution.headshot,
+                    )
                     if (res != null && res.accepted) {
-                        marker = ArMarker(if (res.eliminated) ArMarkerKind.KILL else ArMarkerKind.HIT, nowUptime, if (res.eliminated) "ELIMINATED" else "HIT -${res.damage}")
+                        marker = ArMarker(
+                            if (res.eliminated) ArMarkerKind.KILL else ArMarkerKind.HIT, nowUptime,
+                            when { res.eliminated -> if (res.headshot) "HEADSHOT KILL" else "ELIMINATED"; res.headshot -> "HEADSHOT -${res.damage}"; else -> "HIT -${res.damage}" },
+                        )
                         if (res.eliminated) { sound.elimination(); addFeed("ELIMINATED ${nameOf(targetId)}"); addFeed("+1 ELIM") }
                         else { sound.hitConfirm(); addFeed("HIT ${nameOf(targetId)} -${res.damage}") }
                         r?.send(HitAckPacket(localId, targetId, shot.shotSeq, true, res.damage, res.targetHealth, shooterId = localId))
@@ -1030,7 +1039,7 @@ class ArController(
                     }
                 }
                 matchRunning && !roomIsHost && r != null -> {
-                    lastClaimSeq = shot.shotSeq; lastClaimTarget = targetId
+                    lastClaimSeq = shot.shotSeq; lastClaimTarget = targetId; lastClaimHeadshot = resolution.headshot
                     r.send(
                         HitClaimPacket(
                             senderId = localId, targetId = targetId, shotSeq = shot.shotSeq, frameTimeNs = shot.frameTimeNs,
@@ -1115,7 +1124,11 @@ class ArController(
                     lastClaimSeq = -1; lastClaimTarget = -1
                     if (packet.accepted) {
                         val kill = packet.targetHealth <= 0
-                        marker = ArMarker(if (kill) ArMarkerKind.KILL else ArMarkerKind.HIT, SystemClock.uptimeMillis(), if (kill) "ELIMINATED" else "CONFIRMED -${packet.damage}")
+                        val head = lastClaimHeadshot
+                        marker = ArMarker(
+                            if (kill) ArMarkerKind.KILL else ArMarkerKind.HIT, SystemClock.uptimeMillis(),
+                            when { kill -> if (head) "HEADSHOT KILL" else "ELIMINATED"; head -> "HEADSHOT -${packet.damage}"; else -> "CONFIRMED -${packet.damage}" },
+                        )
                         if (kill) { sound.elimination(); addFeed("CONFIRMED ELIMINATION") } else addFeed("CONFIRMED HIT -${packet.damage}")
                         publishState()
                     } else {
@@ -1212,6 +1225,7 @@ class ArController(
             return
         }
         var rejectReason: String? = null
+        var verified: HitResolution? = null
         var authorized = engine.isAuthorizedShot(senderId, packet.shotSeq)
         if (!authorized) {
             // ShotEvent may have been lost (or arrived late); authorize on the claim's trigger time.
@@ -1235,6 +1249,7 @@ class ArController(
                 policy = policy,
             )
             if (!check.accepted) rejectReason = "${check.reason}:${check.resolution?.summary ?: ""}"
+            verified = check.resolution
         }
         if (rejectReason != null) {
             val target = engine.player(packet.targetId)
@@ -1250,7 +1265,11 @@ class ArController(
             pushGameSnapshotFromEngine()
             return
         }
-        val res = engine.applyHit(senderId, packet.targetId, packet.shotSeq, now, requireAuthorizedShot = true)
+        // Distance and head zone come from the HOST's own geometric re-resolution, never the claim.
+        val res = engine.applyHit(
+            senderId, packet.targetId, packet.shotSeq, now, requireAuthorizedShot = true,
+            distanceMeters = verified?.targetDistanceMeters ?: 0f, headshot = verified?.headshot == true,
+        )
         val accepted = res.accepted
         val damage = res.damage
         val hp = res.targetHealth

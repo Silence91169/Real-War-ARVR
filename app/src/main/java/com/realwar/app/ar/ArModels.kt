@@ -42,6 +42,7 @@ data class ArPlayerUi(
     val medkitsUsed: Int = 0,
     val ammoPacksUsed: Int = 0,
     val bestStreak: Int = 0,
+    val headshots: Int = 0,
 ) {
     val accuracyPct: Int get() = if (shotsFired <= 0) 0 else (shotsHit * 100 + shotsFired / 2) / shotsFired
 }
@@ -100,7 +101,7 @@ data class ArGameSnapshot(
                     // Match report: stats replace live ammo state (keeps one UDP packet for 8 players).
                     pm["sf"] = it.shotsFired; pm["sh"] = it.shotsHit
                     pm["dd"] = it.damageDealt; pm["dt"] = it.damageTaken
-                    pm["mk"] = it.medkitsUsed; pm["ap"] = it.ammoPacksUsed; pm["bs"] = it.bestStreak
+                    pm["mk"] = it.medkitsUsed; pm["ap"] = it.ammoPacksUsed; pm["bs"] = it.bestStreak; pm["hs"] = it.headshots
                 } else if (it.magSize > 0) {
                     // Omit legacy/default ammo keys so 8-player game_state stays inside one UDP packet.
                     pm["mg"] = it.magSize
@@ -162,6 +163,7 @@ data class ArGameSnapshot(
                     medkitsUsed = (pm["mk"] as? Number)?.toInt() ?: 0,
                     ammoPacksUsed = (pm["ap"] as? Number)?.toInt() ?: 0,
                     bestStreak = (pm["bs"] as? Number)?.toInt() ?: 0,
+                    headshots = (pm["hs"] as? Number)?.toInt() ?: 0,
                 )
             }
             return ArGameSnapshot(

@@ -995,7 +995,7 @@ private fun ArMatchEndOverlay(g: ArGameSnapshot, state: ArUiState, graph: AppGra
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ArStat("${self.shotsHit}/${self.shotsFired}", "HITS / SHOTS")
+                        ArStat("${self.headshots}", "HEADSHOTS")
                         ArStat("${self.bestStreak}", "BEST STREAK")
                         ArStat("${self.medkitsUsed}", "MEDKITS")
                         ArStat("${self.ammoPacksUsed}", "AMMO PACKS")

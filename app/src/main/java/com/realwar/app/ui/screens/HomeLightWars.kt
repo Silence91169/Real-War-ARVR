@@ -351,9 +351,17 @@ private fun ArmoryTab(graph: AppGraph, onTry: () -> Unit) {
             }
             if (!kit) {
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Weapons.all.forEach { w ->
-                        WeaponCard(w, selected = w.id == selectedId, equipped = w.id == equipped, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // 15 weapons: horizontally scrolling armory strip (equipped weapon first in view).
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+                    initialFirstVisibleItemIndex = Weapons.all.indexOfFirst { it.id == equipped }.coerceAtLeast(0),
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().height(64.dp), state = listState,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(Weapons.all.size) { i ->
+                        val w = Weapons.all[i]
+                        WeaponCard(w, selected = w.id == selectedId, equipped = w.id == equipped, modifier = Modifier.width(112.dp).fillMaxHeight()) {
                             selectedId = w.id
                             graph.sound.uiTap()
                         }
@@ -465,6 +473,10 @@ private fun WeaponCard(w: WeaponSpec, selected: Boolean, equipped: Boolean, modi
             style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp),
             color = if (selected) Rw.Text else Rw.Muted,
             maxLines = 1, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+        )
+        Text(
+            w.category, style = MonoM.copy(fontSize = 7.5.sp, lineHeight = 8.sp), color = Rw.Muted,
+            maxLines = 1, modifier = Modifier.align(Alignment.TopStart).padding(start = 5.dp, top = 3.dp),
         )
         if (equipped) {
             TacticalIcon(IconKind.CHECK, Rw.Success, size = 12.dp, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))

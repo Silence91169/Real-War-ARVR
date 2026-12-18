@@ -187,7 +187,7 @@ class ArModelsTest {
                 i, "OPERATOR" + "X".repeat(8), i % 2, i == 1, true, 100, 24, 23, true, i == 1,
                 weaponId = 2, magSize = 24, ammoLeft = 3, reserveAmmo = 48,
                 shotsFired = 9999, shotsHit = 4321, damageDealt = 99999, damageTaken = 99999,
-                medkitsUsed = 99, ammoPacksUsed = 99, bestStreak = 99,
+                medkitsUsed = 99, ammoPacksUsed = 99, bestStreak = 99, headshots = 999,
             )
         }
         val pickups = listOf(ArPickupUi(1, 0, -2.4f, 3.0f, true), ArPickupUi(2, 1, 2.4f, 3.0f, false))
@@ -209,6 +209,7 @@ class ArModelsTest {
         assertEquals(99999, p.damageDealt)
         assertEquals(99, p.medkitsUsed)
         assertEquals(99, p.bestStreak)
+        assertEquals(999, p.headshots)
         assertEquals(43, p.accuracyPct)
     }
 

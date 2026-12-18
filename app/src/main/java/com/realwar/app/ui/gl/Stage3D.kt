@@ -853,13 +853,7 @@ fun WeaponStage3D(
     if (!available) {
         // Graceful fallback on GPUs without usable GLES 3 / if Filament fails to initialise.
         com.realwar.app.ui.components.WeaponThumb(
-            assetPath.substringAfterLast('/').substringBefore('_').let { n ->
-                when {
-                    n.startsWith("raptor") -> "raptor"
-                    n.startsWith("hornet") -> "hornet"
-                    else -> "mk17"
-                }
-            },
+            weaponIdForAsset(assetPath),
             modifier = modifier.padding(18.dp),
         )
         return
@@ -902,6 +896,8 @@ class WeaponViewmodelHandle {
 data class WeaponAdsAnchor(val x: Float, val y: Float, val scale: Float)
 
 fun weaponAdsAnchor(weaponId: String): WeaponAdsAnchor = when (weaponId) {
+    "vx9", "bravo45", "kodiak" -> WeaponAdsAnchor(0.50f, 0.70f, 0.92f)
+    "sentinel" -> WeaponAdsAnchor(0.50f, 0.645f, 1.16f)
     "raptor" -> WeaponAdsAnchor(0.50f, 0.645f, 1.16f)
     "hornet" -> WeaponAdsAnchor(0.51f, 0.67f, 1.10f)
     else -> WeaponAdsAnchor(0.50f, 0.66f, 1.12f)
@@ -909,8 +905,9 @@ fun weaponAdsAnchor(weaponId: String): WeaponAdsAnchor = when (weaponId) {
 
 /** Quick-draw equip duration in ms per weapon (original baseline). */
 fun weaponEquipMs(weaponId: String): Long = when (weaponId) {
-    "raptor" -> 520L
-    "hornet" -> 340L
+    "raptor", "sentinel", "anvil" -> 520L
+    "hornet", "vespa", "warden" -> 340L
+    "vx9", "bravo45", "kodiak" -> 280L
     else -> 420L
 }
 
@@ -953,13 +950,7 @@ fun WeaponViewmodel3D(
     val available = remember { StageCore.ensure(context) }
     if (!available) {
         com.realwar.app.ui.components.WeaponThumb(
-            assetPath.substringAfterLast('/').substringBefore('_').let { n ->
-                when {
-                    n.startsWith("raptor") -> "raptor"
-                    n.startsWith("hornet") -> "hornet"
-                    else -> "mk17"
-                }
-            },
+            weaponIdForAsset(assetPath),
             modifier = modifier,
         )
         return
@@ -996,10 +987,26 @@ fun WeaponViewmodel3D(
     )
 }
 
+/** Reverse of [weaponModelAsset] for the no-GPU thumbnail fallback. */
+fun weaponIdForAsset(assetPath: String): String =
+    com.realwar.app.data.Weapons.all.firstOrNull { weaponModelAsset(it.id) == assetPath }?.id ?: "mk17"
+
 /** Maps a weapon id from Weapons.kt to the bundled PBR model asset. */
 fun weaponModelAsset(weaponId: String): String = when (weaponId) {
     "raptor" -> "models3d/raptor50.glb"
     "hornet" -> "models3d/hornet9.glb"
+    "vx9" -> "models3d/vx9_sidearm.glb"
+    "bravo45" -> "models3d/bravo45.glb"
+    "kodiak" -> "models3d/kodiak50.glb"
+    "vespa" -> "models3d/vespa_smg.glb"
+    "warden" -> "models3d/warden10.glb"
+    "ar556" -> "models3d/ar556_ranger.glb"
+    "talon" -> "models3d/talon762.glb"
+    "kestrel" -> "models3d/kestrel_bullpup.glb"
+    "hammer12" -> "models3d/hammer12_pump.glb"
+    "breacher" -> "models3d/breacher_auto12.glb"
+    "sentinel" -> "models3d/sentinel_dmr.glb"
+    "anvil" -> "models3d/anvil_lmg.glb"
     else -> "models3d/mk17_pulse.glb"
 }
 

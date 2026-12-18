@@ -132,3 +132,34 @@ class GameEnginePickupTest {
         assertTrue(spots.any { it.type == PickupType.AMMO })
     }
 }
+
+class DamageModelTest {
+    private val ms = 1_000_000L
+
+    @Test fun falloffAndHeadshotMultipliers() {
+        assertEquals(70, GameEngine.damageFor(70, 7f, 3f, false))      // shotgun up close
+        assertEquals(53, GameEngine.damageFor(70, 7f, 10.5f, false))   // halfway into falloff: 75 %
+        assertEquals(35, GameEngine.damageFor(70, 7f, 30f, false))     // floor at 50 %
+        assertEquals(33, GameEngine.damageFor(22, 22f, 10f, true))     // rifle headshot x1.5
+        assertEquals(22, GameEngine.damageFor(22, 0f, 99f, false))     // no range = no falloff
+        assertEquals(1, GameEngine.damageFor(1, 5f, 100f, false))
+        assertEquals(22, GameEngine.damageFor(22, 22f, Float.NaN, false))
+    }
+
+    @Test fun engineAppliesFalloffHeadshotAndCountsHeadshots() {
+        val e = GameEngine(GameRules(mode = GameMode.FREE_FOR_ALL, fireCooldownMs = 10, killsToWin = 99, matchDurationMs = 600_000))
+        e.addPlayer(1, "A", damagePerHit = 40, fireCooldownMs = 10, rangeM = 10f)
+        e.addPlayer(2, "B")
+        val t0 = 1_000 * ms
+        assertTrue(e.startMatch(t0))
+        assertTrue(e.tryFire(1, 1, t0))
+        val far = e.applyHit(1, 2, 1, t0, requireAuthorizedShot = true, distanceMeters = 20f)
+        assertEquals(20, far.damage)
+        assertTrue(e.tryFire(1, 2, t0 + 20 * ms))
+        val head = e.applyHit(1, 2, 2, t0 + 20 * ms, requireAuthorizedShot = true, distanceMeters = 5f, headshot = true)
+        assertEquals(60, head.damage)
+        assertTrue(head.headshot)
+        assertEquals(1, e.player(1)!!.headshots)
+        assertEquals(20, e.player(2)!!.health)
+    }
+}

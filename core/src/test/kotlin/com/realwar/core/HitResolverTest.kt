@@ -329,4 +329,17 @@ class HitResolverTest {
         assertEquals(Verdict.MISS, res.verdict)
         assertTrue(res.evidenceFlags == 0)
     }
+
+    @Test fun headshotOnlyWhenRayEntersTopOfCapsule() {
+        val geomOnly = HitPolicy(detector = DetectorVetoPolicy(noDetectionPolicy = NoDetectionPolicy.LENIENT))
+        // Default world: shooter camera at 1.5 m looking level; target centre at 1.1 m -> body shot.
+        val body = HitResolver.resolve(shot(), listOf(peer(pose = TestWorld.targetPose(0f, -8f))), geomOnly)
+        assertEquals(Verdict.HIT, body.verdict)
+        assertFalse(body.headshot)
+        // Lower the target so the level ray crosses its head zone.
+        val low = HitResolver.resolve(shot(), listOf(peer(pose = TestWorld.targetPose(0f, -8f, centerY = 0.70f))), geomOnly)
+        assertEquals(Verdict.HIT, low.verdict)
+        assertTrue(low.summary, low.headshot)
+        assertTrue(low.summary.endsWith(":HEADSHOT"))
+    }
 }
