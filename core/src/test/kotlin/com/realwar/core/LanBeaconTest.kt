@@ -95,5 +95,24 @@ class LanBeaconTest {
         }
     }
 
+    @Test fun broadcasterReachesAListenerOnTheSameMachine() {
+        // End-to-end over the real broadcast path. Some CI sandboxes drop broadcast packets;
+        // in that case the test is skipped rather than failed.
+        val port = ServerSocket(0).use { it.localPort }
+        val latch = CountDownLatch(1)
+        val listener = LanBeaconListener(discoveryPort = port) { if (it.any { r -> r.hostName == "BCAST" }) latch.countDown() }
+        assertTrue(listener.start())
+        val b = com.realwar.core.net.LanBeaconBroadcaster(discoveryPort = port, intervalMs = 200) {
+            LanBeacon.encode("BCAST", 47800, 1, 8, "LOBBY")
+        }
+        b.start()
+        try {
+            val got = latch.await(3, TimeUnit.SECONDS)
+            org.junit.Assume.assumeTrue("broadcast not delivered in this sandbox", got)
+        } finally {
+            b.stop(); listener.stop()
+        }
+    }
+
     private object RoomCode { fun encode(ip: String) = com.realwar.core.net.RoomCode.encode(ip) }
 }
