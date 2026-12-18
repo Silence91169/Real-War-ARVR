@@ -1,5 +1,7 @@
 # Real War — local-only AR laser tag for Android
 
+[![Android CI](https://github.com/aryankinha/Real-War-ARVR/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aryankinha/Real-War-ARVR/actions/workflows/ci.yml)
+
 Personal, friends-only AR laser-tag game. Native Kotlin + ARCore + LiteRT + Nearby Connections, Filament for the 3D UI stage only (no game engine), no cloud, no accounts, no anti-cheat.
 
 **Core principle:** player identity comes from shared phone poses. A shot is a ray against peers' body capsules interpolated to the camera-frame timestamp. A person detector (YOLO26n) and ARCore Depth can only **veto** a geometric hit; they never create one. A person at the crosshair who matches no in-game player is a bystander and never registers.
