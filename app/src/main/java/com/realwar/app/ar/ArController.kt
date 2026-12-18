@@ -155,6 +155,8 @@ class ArController(
     private var beaconListener: LanBeaconListener? = null
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
     @Volatile private var foundRooms: List<LanRoom> = emptyList()
+    /** This phone's kills since its last death, for DOUBLE KILL / RAMPAGE callouts. */
+    @Volatile private var localStreak = 0
     private var sessionError: String? = null
 
     private val sharedFrame = SharedFrameEstimator(SharedFrameEstimator.defaultAnchors(8f))
@@ -655,6 +657,15 @@ class ArController(
         if (r != null) telemetry.logEvent("ar_room_stop")
     }
 
+    private fun onLocalKill() {
+        localStreak++
+        GameEngine.killstreakTitle(localStreak)?.let { title ->
+            addFeed(title)
+            pickupFlashText = title
+            pickupFlashAtMs = SystemClock.uptimeMillis()
+        }
+    }
+
     private fun startBeacon(port: Int) {
         beaconBroadcaster?.stop()
         beaconBroadcaster = LanBeaconBroadcaster {
@@ -717,8 +728,11 @@ class ArController(
             // Finite ammo: spawn with 3 spare magazines; AMMO crates add 2 more. Medkits heal 50.
             reserveMags = 3, pickupsEnabled = true, medkitHeal = 50, ammoPickupMags = 2,
             pickupRespawnMs = 20_000, pickupRadiusMeters = 0.9f,
+            // 2 s spawn shield (ends early if you shoot) so nobody is farmed the moment they respawn.
+            spawnProtectionMs = 2_000,
         )
         val engine = GameEngine(rules)
+        localStreak = 0
         engine.setPickupSpots(PickupLayout.default())
         val loadouts = LinkedHashMap<Int, String>()
         st.players.forEach { p ->
@@ -1078,12 +1092,12 @@ class ArController(
                             if (res.eliminated) ArMarkerKind.KILL else ArMarkerKind.HIT, nowUptime,
                             when { res.eliminated -> if (res.headshot) "HEADSHOT KILL" else "ELIMINATED"; res.headshot -> "HEADSHOT -${res.damage}"; else -> "HIT -${res.damage}" },
                         )
-                        if (res.eliminated) { sound.elimination(); addFeed("ELIMINATED ${nameOf(targetId)}"); addFeed("+1 ELIM") }
+                        if (res.eliminated) { sound.elimination(); addFeed("ELIMINATED ${nameOf(targetId)}"); addFeed("+1 ELIM"); onLocalKill() }
                         else { sound.hitConfirm(); addFeed("HIT ${nameOf(targetId)} -${res.damage}") }
                         r?.send(HitAckPacket(localId, targetId, shot.shotSeq, true, res.damage, res.targetHealth, shooterId = localId))
                         pushGameSnapshotFromEngine()
                     } else {
-                        marker = ArMarker(ArMarkerKind.BLOCKED, nowUptime, res?.reason ?: "REJECTED")
+                        marker = ArMarker(ArMarkerKind.BLOCKED, nowUptime, if (res?.reason == "SPAWN_PROTECTED") "SPAWN SHIELD" else res?.reason ?: "REJECTED")
                         sound.hitBlocked()
                     }
                 }
@@ -1166,7 +1180,7 @@ class ArController(
                     damageFlashAtMs = SystemClock.uptimeMillis()
                     sound.damage()
                     addFeed("HIT BY ${nameOf(packet.shooterId)} -${packet.damage}")
-                    if (packet.targetHealth <= 0) { sound.elimination(); addFeed("YOU WERE ELIMINATED — REDEPLOYING") }
+                    if (packet.targetHealth <= 0) { sound.elimination(); addFeed("YOU WERE ELIMINATED — REDEPLOYING"); localStreak = 0 }
                     publishState()
                 }
                 if (!roomIsHost && packet.shotSeq == lastClaimSeq && packet.targetId == lastClaimTarget) {
@@ -1178,7 +1192,7 @@ class ArController(
                             if (kill) ArMarkerKind.KILL else ArMarkerKind.HIT, SystemClock.uptimeMillis(),
                             when { kill -> if (head) "HEADSHOT KILL" else "ELIMINATED"; head -> "HEADSHOT -${packet.damage}"; else -> "CONFIRMED -${packet.damage}" },
                         )
-                        if (kill) { sound.elimination(); addFeed("CONFIRMED ELIMINATION") } else addFeed("CONFIRMED HIT -${packet.damage}")
+                        if (kill) { sound.elimination(); addFeed("CONFIRMED ELIMINATION"); onLocalKill() } else addFeed("CONFIRMED HIT -${packet.damage}")
                         publishState()
                     } else {
                         marker = ArMarker(ArMarkerKind.BLOCKED, SystemClock.uptimeMillis(), "CLAIM REJECTED")
@@ -1202,6 +1216,7 @@ class ArController(
                     val seqChanged = lastMatchSequenceForSound != snap.matchSequence
                     if ((!prevRunning || seqChanged) && snap.phase == GamePhase.PLAYING) {
                         addFeed("MATCH STARTED — FIRST TO ${snap.rules.killsToWin}")
+                        localStreak = 0
                     }
                     if (snap.phase == GamePhase.ENDED && (prev?.phase != GamePhase.ENDED || seqChanged)) {
                         val wt = snap.winnerTeam
@@ -1340,7 +1355,7 @@ class ArController(
                 damageFlashAtMs = SystemClock.uptimeMillis()
                 sound.damage()
                 addFeed("HIT BY ${nameOf(senderId)} -$damage")
-                if (res.eliminated) { sound.elimination(); addFeed("YOU WERE ELIMINATED — REDEPLOYING") }
+                if (res.eliminated) { sound.elimination(); addFeed("YOU WERE ELIMINATED — REDEPLOYING"); localStreak = 0 }
             }
         } else {
             addFeed("CLAIM REJECTED: ${res.reason.ifEmpty { "UNKNOWN" }}")

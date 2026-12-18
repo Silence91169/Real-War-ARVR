@@ -602,6 +602,7 @@ class SoloMatchController(
         var feedText: String? = null
         var feedTone = FeedTone.INFO
         var engineAccepted = false
+        var lastStreakTitle: String? = null
         if (resolution.verdict == Verdict.HIT && resolution.targetId != null) {
             val target = resolution.targetId!!
             val apply = engine.applyHit(
@@ -620,9 +621,11 @@ class SoloMatchController(
                 }
                 feedTone = if (apply.eliminated) FeedTone.KILL else FeedTone.HIT
                 if (apply.eliminated) sound.elimination() else sound.hitConfirm()
+                lastStreakTitle = if (apply.eliminated) GameEngine.killstreakTitle(apply.streak) else null
             }
         }
         feedText?.let { addFeed(it, feedTone) }
+        if (engineAccepted) lastStreakTitle?.let { addFeed(it, FeedTone.KILL) }
         telemetry.logShot(
             ShotLogRecord(
                 wallTimeMs = System.currentTimeMillis(), sessionId = telemetry.currentSessionId,

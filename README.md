@@ -17,6 +17,10 @@ Source of truth: [`docs/LIGHTS_WAR_AR_SPEC.md`](docs/LIGHTS_WAR_AR_SPEC.md) (cop
 - **Spare ammo:** you spawn with 3 spare magazines; the HUD shows `magazine / spare`. Run dry and you need an ammo crate.
 - **Room codes:** the host sees a short code like `30AG-0B4`; friends type the code (or the IP) to join. Up to 8 players on the same Wi-Fi or hotspot.
 - **Match report:** K/D, accuracy, damage dealt and taken, best streak, medkits and ammo packs, plus full 8-player standings.
+- **Tap to join:** a host on the same Wi-Fi or hotspot broadcasts its room; friends on the UDP Join tab see `NAME 3/8` buttons and tap one. No typing. If the router blocks broadcasts, the room code still works.
+- **15-gun armory:** pistols, a revolver, SMGs, rifles, a bullpup, shotguns, a DMR, a sniper and an LMG, each with its own damage, fire rate, magazine, reload and effective range (original names and models).
+- **Damage falloff and headshots:** full damage inside a gun's range, dropping to half at twice the range; hits on the top 28 cm of the body capsule do 1.5x damage.
+- **Kill streaks and spawn shield:** DOUBLE KILL, TRIPLE KILL, RAMPAGE, UNSTOPPABLE, LEGENDARY callouts; a respawned player is shielded for 2 s (ends early if they fire).
 - **Realistic gun finishes:** black anodised aluminium, polymer, parkerised steel and FDE accents instead of glowing orange strips (original models).
 
 ## Status at a glance

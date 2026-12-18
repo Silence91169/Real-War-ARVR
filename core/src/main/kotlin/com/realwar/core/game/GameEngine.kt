@@ -28,6 +28,11 @@ data class GameRules(
     val pickupRespawnMs: Long = 20_000,
     /** Horizontal distance (m) from a player's body to a pickup centre that collects it. */
     val pickupRadiusMeters: Float = 0.9f,
+    /**
+     * After a respawn the player cannot be damaged for this long, so nobody is killed again the
+     * instant they come back. Firing ends the shield early. 0 = off.
+     */
+    val spawnProtectionMs: Long = 0L,
 )
 
 enum class PickupType { MEDKIT, AMMO }
@@ -144,6 +149,8 @@ data class HitApplyResult(
     val matchEnded: Boolean = false,
     val eventSeq: Long = 0,
     val headshot: Boolean = false,
+    /** Shooter's kill streak after this hit (only meaningful when [eliminated]). */
+    val streak: Int = 0,
 )
 
 /**
@@ -153,6 +160,16 @@ data class HitApplyResult(
  */
 class GameEngine(val rules: GameRules) {
     companion object {
+        /** Announcer callout for a kill streak, or null when this streak length has none. */
+        fun killstreakTitle(streak: Int): String? = when (streak) {
+            2 -> "DOUBLE KILL"
+            3 -> "TRIPLE KILL"
+            5 -> "RAMPAGE"
+            7 -> "UNSTOPPABLE"
+            10 -> "LEGENDARY"
+            else -> if (streak > 10 && streak % 5 == 0) "LEGENDARY x$streak" else null
+        }
+
         const val HEADSHOT_MULTIPLIER = 1.5f
         /** Damage at or beyond twice the effective range. */
         const val MIN_FALLOFF = 0.5f
@@ -208,6 +225,8 @@ class GameEngine(val rules: GameRules) {
         var streak: Int = 0
         var bestStreak: Int = 0
         var headshots: Int = 0
+        /** Spawn shield end time (host ns); 0 = not shielded. */
+        var protectedUntilNs: Long = 0L
     }
 
     private class MutablePickup(val spot: PickupSpot) {
@@ -322,6 +341,7 @@ class GameEngine(val rules: GameRules) {
             p.kills = 0; p.deaths = 0; p.shotsFired = 0; p.shotsHit = 0
             p.lastShotNs = Long.MIN_VALUE
             p.respawnAtNs = 0L
+            p.protectedUntilNs = 0L
             p.ammoLeft = if (p.magSize > 0) p.magSize else 0
             p.reloadStartNs = 0L
             p.reloadEndNs = 0L
@@ -353,6 +373,7 @@ class GameEngine(val rules: GameRules) {
         for (p in players.values) {
             p.health = rules.health; p.alive = true; p.kills = 0; p.deaths = 0
             p.shotsFired = 0; p.shotsHit = 0; p.lastShotNs = Long.MIN_VALUE; p.respawnAtNs = 0L
+            p.protectedUntilNs = 0L
             p.ammoLeft = if (p.magSize > 0) p.magSize else 0
             p.reloadStartNs = 0L; p.reloadEndNs = 0L
             p.reserve = spawnReserve(p)
@@ -390,6 +411,7 @@ class GameEngine(val rules: GameRules) {
         val p = players.getValue(shooterId)
         p.lastShotNs = nowNs
         p.shotsFired++
+        p.protectedUntilNs = 0L // firing drops the spawn shield
         if (p.magSize > 0) {
             if (p.ammoLeft > 0) p.ammoLeft--
             // Auto-reload when the magazine runs dry (same rule as Solo Training).
@@ -486,6 +508,9 @@ class GameEngine(val rules: GameRules) {
         if (rules.mode == GameMode.TEAM_DEATHMATCH && !rules.friendlyFire && shooter.team == target.team) {
             return HitApplyResult(false, reason = "FRIENDLY_FIRE")
         }
+        if (target.protectedUntilNs > nowNs) {
+            return HitApplyResult(false, reason = "SPAWN_PROTECTED", targetHealth = target.health)
+        }
         val key = shotKey(shooterId, shotSeq)
         if (requireAuthorizedShot && !authorizedShots.contains(key)) {
             return HitApplyResult(false, reason = "SHOT_NOT_AUTHORIZED", targetHealth = target.health)
@@ -533,6 +558,7 @@ class GameEngine(val rules: GameRules) {
         return HitApplyResult(
             accepted = true, damage = damage, targetHealth = target.health,
             eliminated = eliminated, matchEnded = matchEnded, eventSeq = lastSeq, headshot = headshot,
+            streak = if (eliminated) shooter.streak else 0,
         )
     }
 
@@ -547,9 +573,18 @@ class GameEngine(val rules: GameRules) {
                 p.reloadStartNs = 0L
                 p.reloadEndNs = 0L
                 p.reserve = spawnReserve(p)
+                p.protectedUntilNs = if (rules.spawnProtectionMs > 0L) nowNs + rules.spawnProtectionMs * 1_000_000L else 0L
                 emit(nowNs, GameEventType.RESPAWNED, p.id)
             }
         }
+    }
+
+    /** True while [playerId] is inside their post-respawn shield. */
+    @Synchronized
+    fun isSpawnProtected(playerId: Int, nowNs: Long): Boolean {
+        processRespawns(nowNs)
+        val p = players[playerId] ?: return false
+        return p.alive && p.protectedUntilNs > nowNs
     }
 
     @Synchronized
@@ -579,6 +614,7 @@ class GameEngine(val rules: GameRules) {
         for (p in players.values) {
             if (p.lastShotNs != Long.MIN_VALUE) p.lastShotNs += pausedDurationNs
             if (p.respawnAtNs > 0L) p.respawnAtNs += pausedDurationNs
+            if (p.protectedUntilNs > 0L) p.protectedUntilNs += pausedDurationNs
             if (p.reloadStartNs > 0L) p.reloadStartNs += pausedDurationNs
             if (p.reloadEndNs > 0L) p.reloadEndNs += pausedDurationNs
         }
