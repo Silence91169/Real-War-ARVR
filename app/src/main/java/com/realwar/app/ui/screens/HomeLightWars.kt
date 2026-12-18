@@ -263,7 +263,7 @@ private fun HomeHeroTab(graph: AppGraph, onPlay: () -> Unit) {
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (stageReady) 1f else 0f },
                 initialYaw = 158f,
                 initialPitch = -6f,
-                autoSpinDeg = 10f,
+                autoSpinDeg = 0f,
                 zoom = 0.88f,
                 interactive = true,
                 onStageReady = { stageReady = true },
@@ -341,7 +341,7 @@ private fun ArmoryTab(graph: AppGraph, onTry: () -> Unit) {
                     WeaponStage3D(
                         assetPath = weaponModelAsset(selected.id),
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (stageReady) 1f else 0f },
-                        initialYaw = 158f, initialPitch = -6f, autoSpinDeg = 10f, zoom = 0.86f, interactive = true,
+                        initialYaw = 158f, initialPitch = -6f, autoSpinDeg = 0f, zoom = 0.86f, interactive = true,
                         onStageReady = { stageReady = true },
                     )
                     if (!stageReady) StageLoadingIndicator(Modifier.align(Alignment.Center).size(22.dp), Rw.Signal)

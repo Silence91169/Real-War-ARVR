@@ -45,6 +45,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /**
  * Real-time PBR weapon rendering built on Google Filament (Apache-2.0).
@@ -187,13 +188,64 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
     private var pulse = 0f
     private var clock = 0f
 
-    // viewmodel state
-    private var aim = 0f
-    private var aimingTarget = 0f
-    private var kickPos = 0f
-    private var kickVel = 0f
-    private var kickRot = 0f
-    private var kickRotVel = 0f
+    // ---- VIEWMODEL animation state (gun-motion spec §10: reload keyframes, ADS, recoil, sway) ----
+    // Reload keyframes: [p, dxW(+right), dyH(+up), rollDeg, pitchDeg, yawDeg, scale]
+    private val reloadKeys = arrayOf(
+        floatArrayOf(0.00f, 0.000f, 0.000f, 0f, 0f, 0f, 1.00f),
+        floatArrayOf(0.04f, 0.102f, 0.196f, -24f, 12f, -14f, 1.20f),
+        floatArrayOf(0.07f, 0.134f, 0.260f, -38f, 16f, -20f, 1.30f),
+        floatArrayOf(0.10f, 0.127f, 0.259f, -40f, 16f, -20f, 1.30f),
+        floatArrayOf(0.15f, 0.115f, 0.125f, -42f, 12f, -16f, 1.30f),
+        floatArrayOf(0.20f, 0.098f, 0.135f, -42f, 10f, -12f, 1.30f),
+        floatArrayOf(0.25f, 0.130f, 0.157f, -38f, 8f, -6f, 1.27f),
+        floatArrayOf(0.30f, 0.195f, 0.055f, -32f, 6f, 6f, 1.24f),
+        floatArrayOf(0.35f, 0.217f, -0.061f, -29f, 3f, 14f, 1.21f),
+        floatArrayOf(0.43f, 0.231f, -0.134f, -28f, 2f, 18f, 1.20f),
+        floatArrayOf(0.50f, 0.220f, -0.079f, -30f, 4f, 14f, 1.22f),
+        floatArrayOf(0.60f, 0.130f, 0.049f, -34f, 10f, -4f, 1.28f),
+        floatArrayOf(0.70f, 0.089f, 0.151f, -38f, 14f, -16f, 1.32f),
+        floatArrayOf(0.80f, 0.035f, 0.056f, -36f, 12f, -12f, 1.34f),
+        floatArrayOf(0.85f, 0.065f, 0.039f, -36f, 10f, -10f, 1.32f),
+        floatArrayOf(0.89f, 0.088f, -0.095f, -26f, 4f, 2f, 1.22f),
+        floatArrayOf(0.91f, 0.092f, -0.133f, -22f, 2f, 6f, 1.20f),
+        floatArrayOf(0.95f, 0.040f, -0.116f, -14f, 0f, 2f, 1.10f),
+        floatArrayOf(0.98f, 0.008f, -0.068f, -4f, -1f, 0f, 1.03f),
+        floatArrayOf(1.00f, 0.000f, 0.000f, 0f, 0f, 0f, 1.00f),
+    )
+    private val vmRestX = 0.605f
+    private val vmRestY = 0.705f
+    private val vmBaseYawLeft = 18f
+    private val vmBasePitchUp = 4f
+    private val vmReloadDxMul = 0.88f
+    private val vmReloadDyMul = 0.84f
+    private val vmSample = FloatArray(6)
+    private var vmReloadCfgStartMs = 0L
+    private var vmReloadCfgDurMs = 0L
+    private var vmReloadCfgEmpty = true
+    private var vmReloadSignal = 0
+    private var vmFallbackStartMs = 0L
+    private var vmFallbackDurMs = 0L
+    private var vmFallbackEmpty = true
+    private var vmAiming = false
+    private var vmAds = 0f
+    private var vmAimMs = 150f
+    private var vmAdsX = 0.50f
+    private var vmAdsY = 0.66f
+    private var vmAdsScale = 1.12f
+    private var vmCooldownMs = 450L
+    private var vmAutoFire = false
+    private var vmRecoilScale = 1f
+    private var vmEquipMs = 420L
+    private var vmEquipStartMs = 0L
+    private var vmKickPos = 0f; private var vmKickVel = 0f
+    private var vmKickRot = 0f; private var vmKickRotVel = 0f
+    private var vmKickYaw = 0f; private var vmKickYawVel = 0f
+    private var vmKickScale = 0f; private var vmKickScaleVel = 0f
+    private var vmLastKickMs = 0L
+    private var vmBurstRamp = 1f
+    private var vmShotCount = 0
+    private var vmSwayX = 0f; private var vmSwayY = 0f
+    private var vmSwayVX = 0f; private var vmSwayVY = 0f
 
     init {
         isOpaque = false
@@ -273,7 +325,7 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         }
         if (stageMode != mode) {
             mode = stageMode
-            kickPos = 0f; kickVel = 0f; kickRot = 0f; kickRotVel = 0f
+            resetVmSprings()
         }
         if (assetPath != modelPath) {
             modelPath = assetPath
@@ -286,18 +338,139 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         }
     }
 
+    /**
+     * Trigger recoil. VIEWMODEL uses the measured Light-Wars-style impulse spring
+     * (ωn≈16.7 rad/s, ζ≈0.57 → peak ≈65–70 ms, 90% recovered ≈200–230 ms) plus a burst ramp for
+     * full-auto fire, ADS attenuation (×0.72) and the per-weapon recoil multiplier.
+     */
     fun kick(strength: Float = 1f) {
         if (mode != Mode.VIEWMODEL) {
             pulse = max(pulse, 1f)
             flingVel += 140f * strength
             return
         }
-        kickVel += 9.5f * strength
-        kickRotVel += 11f * strength
+        val now = SystemClock.uptimeMillis()
+        if (vmAutoFire && now - vmLastKickMs < vmCooldownMs * 1.6) {
+            vmBurstRamp = (vmBurstRamp + 0.14f).coerceAtMost(1.45f)
+        } else {
+            vmBurstRamp = 1f
+        }
+        vmLastKickMs = now
+        val equip = smooth(vmEquipProgress(now))
+        val adsMul = if (vmAds > 0.5f) 0.72f else 1f
+        val s = strength * vmBurstRamp * adsMul * vmRecoilScale * (0.35f + 0.65f * equip)
+        vmKickVel += 11.5f * s
+        vmKickRotVel += 12.5f * s
+        vmKickYawVel += 3.0f * s * (if ((vmShotCount++ and 1) == 0) 1f else -1f)
+        vmKickScaleVel += 5.0f * s
     }
 
     fun setAiming(on: Boolean) {
-        aimingTarget = if (on) 1f else 0f
+        vmAiming = on
+    }
+
+    /** Look-drag deltas feed the weapon sway spring (gun lags slightly behind the gaze). */
+    fun onLookDelta(dxPx: Float, dyPx: Float) {
+        if (mode != Mode.VIEWMODEL) return
+        vmSwayVX -= dxPx * 0.030f
+        vmSwayVY += dyPx * 0.030f
+    }
+
+    /** Compose-driven viewmodel configuration (called from update on every state change). */
+    fun configureViewmodel(
+        assetPath: String,
+        fov: Double,
+        aiming: Boolean,
+        reloadSignal: Int,
+        reloadStartedAtMs: Long,
+        reloadDurationMs: Long,
+        reloadEmpty: Boolean,
+        aimMs: Long,
+        cooldownMs: Long,
+        autoFire: Boolean,
+        recoilScale: Float,
+        adsX: Float,
+        adsY: Float,
+        adsScale: Float,
+        equipMs: Long,
+    ) {
+        if (released) return
+        if (mode != Mode.VIEWMODEL) {
+            mode = Mode.VIEWMODEL
+            resetVmSprings()
+        }
+        if (fov != fovDeg) {
+            fovDeg = fov
+            applyProjection()
+        }
+        vmEquipMs = equipMs.coerceAtLeast(0L)
+        if (assetPath != modelPath) {
+            modelPath = assetPath
+            loadModel(assetPath)
+            vmEquipStartMs = SystemClock.uptimeMillis()
+        }
+        if (vmEquipMs > 0L && vmEquipStartMs == 0L) vmEquipStartMs = SystemClock.uptimeMillis()
+        vmReloadCfgStartMs = if (reloadStartedAtMs > 0L) reloadStartedAtMs else 0L
+        vmReloadCfgDurMs = reloadDurationMs.coerceAtLeast(0L)
+        vmReloadCfgEmpty = reloadEmpty
+        if (reloadStartedAtMs > 0L) {
+            vmFallbackStartMs = 0L
+        } else if (reloadDurationMs > 0L && reloadSignal != vmReloadSignal) {
+            // Preview fallback: a reload trigger without explicit timestamps starts now.
+            vmFallbackStartMs = SystemClock.uptimeMillis()
+            vmFallbackDurMs = reloadDurationMs
+            vmFallbackEmpty = reloadEmpty
+        }
+        vmReloadSignal = reloadSignal
+        vmCooldownMs = cooldownMs.coerceAtLeast(1L)
+        vmAutoFire = autoFire
+        vmRecoilScale = recoilScale.coerceIn(0.05f, 3f)
+        vmAimMs = aimMs.coerceAtLeast(1L).toFloat()
+        vmAdsX = adsX; vmAdsY = adsY; vmAdsScale = adsScale
+        vmAiming = aiming
+    }
+
+    private fun resetVmSprings() {
+        vmKickPos = 0f; vmKickVel = 0f
+        vmKickRot = 0f; vmKickRotVel = 0f
+        vmKickYaw = 0f; vmKickYawVel = 0f
+        vmKickScale = 0f; vmKickScaleVel = 0f
+        vmSwayX = 0f; vmSwayY = 0f; vmSwayVX = 0f; vmSwayVY = 0f
+        vmBurstRamp = 1f; vmShotCount = 0; vmAds = 0f
+        vmReloadCfgStartMs = 0L; vmReloadCfgDurMs = 0L; vmFallbackStartMs = 0L
+    }
+
+    private fun smooth(x: Float): Float {
+        val c = x.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    private fun vmEquipProgress(nowMs: Long): Float =
+        if (vmEquipMs <= 0L) 1f else ((nowMs - vmEquipStartMs).toFloat() / vmEquipMs.toFloat()).coerceIn(0f, 1f)
+
+    private class VmReloadState(val active: Boolean, val p: Float, val empty: Boolean)
+
+    private fun vmReloadState(nowMs: Long): VmReloadState {
+        var start = vmReloadCfgStartMs
+        var dur = vmReloadCfgDurMs
+        var empty = vmReloadCfgEmpty
+        if (start <= 0L && vmFallbackStartMs > 0L) {
+            start = vmFallbackStartMs; dur = vmFallbackDurMs; empty = vmFallbackEmpty
+            if (nowMs - start >= dur) { vmFallbackStartMs = 0L; start = 0L }
+        }
+        if (start <= 0L || dur <= 0L) return VmReloadState(false, 0f, true)
+        val p = ((nowMs - start).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+        return VmReloadState(true, p, empty)
+    }
+
+    private fun vmReloadSample(p: Float, out: FloatArray) {
+        var i = 1
+        while (i < reloadKeys.size - 1 && reloadKeys[i][0] < p) i++
+        val a = reloadKeys[i - 1]
+        val b = reloadKeys[i]
+        val span = (b[0] - a[0]).coerceAtLeast(1e-5f)
+        val t = smooth((p - a[0]) / span)
+        for (k in 0 until 6) out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t
     }
 
     private fun loadModel(path: String) {
@@ -323,7 +496,8 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         val wantFov = if (mode == Mode.VIEWMODEL) fovDeg else 30.0
         if (wantFov != fovDeg) fovDeg = wantFov
         applyProjection()
-        applyCamera(0f)
+        resetVmSprings()
+        applyCamera()
     }
 
     private fun applyProjection() {
@@ -333,7 +507,31 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         view.viewport = Viewport(0, 0, width, height)
     }
 
-    private fun applyCamera(dt: Float) {
+    private data class VmBasis(val r: FloatArray, val u: FloatArray, val f: FloatArray)
+
+    /** Camera basis for the viewmodel: forward = +Z, screen-right = -X, up = +Y, then yaw/pitch/roll. */
+    private fun vmBasis(yawLeft: Float, pitchUp: Float, camRoll: Float): VmBasis {
+        val y = Math.toRadians(yawLeft.toDouble())
+        val p = Math.toRadians(pitchUp.toDouble())
+        val f = floatArrayOf((-sin(y) * cos(p)).toFloat(), sin(p).toFloat(), (cos(y) * cos(p)).toFloat())
+        // right = normalize(cross(f, worldUp)) with worldUp = (0, 1, 0)
+        var rx = -f[2]; var ry = 0f; var rz = f[0]
+        val rl = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-5f)
+        rx /= rl; ry /= rl; rz /= rl
+        var ux = ry * f[2] - rz * f[1]
+        var uy = rz * f[0] - rx * f[2]
+        var uz = rx * f[1] - ry * f[0]
+        if (camRoll != 0f) {
+            val a = Math.toRadians(camRoll.toDouble())
+            val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
+            val r2x = rx * ca + ux * sa; val r2y = ry * ca + uy * sa; val r2z = rz * ca + uz * sa
+            val u2x = -rx * sa + ux * ca; val u2y = -ry * sa + uy * ca; val u2z = -rz * sa + uz * ca
+            rx = r2x; ry = r2y; rz = r2z; ux = u2x; uy = u2y; uz = u2z
+        }
+        return VmBasis(floatArrayOf(rx, ry, rz), floatArrayOf(ux, uy, uz), f)
+    }
+
+    private fun applyCamera() {
         if (asset == null) return
         val cx = center[0]; val cy = center[1]; val cz = center[2]
         if (mode == Mode.TURNTABLE) {
@@ -350,21 +548,82 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
             val ez = cz + dist * cp * sin(yaw)
             camera.lookAt(ex, ey, ez, cx.toDouble(), cy.toDouble(), cz.toDouble(), 0.0, 1.0, 0.0)
         } else {
-            // First-person viewmodel: camera sits close behind-left-above the rear of the weapon so
-            // the gun fills the lower-right of its viewport and points toward the crosshair.
-            val r = radius
-            val aimEase = aim * aim * (3f - 2f * aim)
-            val bob = sin(clock * 1.7f) * 0.018f * r
-            val sway = sin(clock * 0.9f) * 0.016f * r
-            val closer = 1f - 0.20f * aimEase
-            val ex = cx - 0.98f * r * closer - 0.10f * r * aimEase + sway
-            val ey = cy + 0.86f * r - 0.06f * r * aimEase + bob - kickPos * 0.045f * r
-            val ez = cz - 1.46f * r * closer + kickPos * 0.22f * r
-            val tx = cx + 0.40f * r + 0.12f * r * aimEase
-            val ty = cy + 0.16f * r + 0.05f * r * aimEase + kickRot * 0.055f * r
-            val tz = cz + 3.0f * r
-            camera.lookAt(ex.toDouble(), ey.toDouble(), ez.toDouble(), tx.toDouble(), ty.toDouble(), tz.toDouble(), 0.12, 1.0, -0.02)
+            applyViewmodelCamera()
         }
+    }
+
+    /**
+     * First-person viewmodel camera. The gun's bounding-box centre is anchored to a screen fraction
+     * and the camera is positioned/oriented around it, so every motion is expressed directly in the
+     * measured screen-space channels from docs/LIGHT_WARS_GUN_MOTION_SPEC.md §10: anchor offset
+     * (dx %W, dy %H), roll/pitch/yaw, scale. Calibrated so the rest pose spans ≈52–74 % W, 54–95 % H
+     * on a 792×360 dp landscape screen.
+     */
+    private fun applyViewmodelCamera() {
+        val now = SystemClock.uptimeMillis()
+        val rl = vmReloadState(now)
+        val p = if (rl.active) rl.p else 0f
+        val adsEase = smooth(vmAds)
+        val equipEase = smooth(vmEquipProgress(now))
+        val adsMix = if (p > 0f) 0f else adsEase
+        // Hip → ADS base pose.
+        var ax = vmRestX + (vmAdsX - vmRestX) * adsMix
+        var ay = vmRestY + (vmAdsY - vmRestY) * adsMix
+        var sc = 1f + (vmAdsScale - 1f) * adsMix
+        var rollG = 0f; var pitchG = 0f; var yawG = 0f
+        // Quick-draw equip: rises from below with a counter-clockwise yaw/roll settle.
+        if (equipEase < 1f) {
+            val k = 1f - equipEase
+            ay += 0.35f * k
+            yawG += -25f * k
+            rollG += -10f * k
+        }
+        // Reload choreography (normalised 0→1 over weapon.reloadMs): lift/canted hold at centre-right,
+        // swing right-down near FIRE, back to centre for mag/rack work, second dip, upright settle.
+        if (p > 0f) {
+            vmReloadSample(p, vmSample)
+            val blend = (p / 0.03f).coerceIn(0f, 1f)
+            val tx = vmRestX + vmSample[0] * vmReloadDxMul
+            val ty = vmRestY - vmSample[1] * vmReloadDyMul
+            ax += (tx - ax) * blend
+            ay += (ty - ay) * blend
+            sc += (vmSample[5] - sc) * blend
+            rollG += vmSample[2] * blend
+            pitchG += vmSample[3] * blend
+            yawG += vmSample[4] * blend
+        }
+        // Recoil (spring impulse peak kickPos≈0.43 → +15 % H up, pitch ≈14°, scale +11 %).
+        val dyUp = 0.35f * vmKickPos
+        val dx = 0.010f * vmKickPos
+        pitchG += 30f * vmKickRot
+        rollG += 5f * vmKickRot
+        yawG += 18f * vmKickYaw
+        sc *= (1f + 0.60f * vmKickScale)
+        // Idle breathing + look-drag sway (halved in ADS, kept subtle during reload).
+        val swayMul = (1f - 0.5f * adsEase) * (if (p > 0f) 0.2f else 1f)
+        val idleX = sin(clock * 0.78f) * 0.0035f
+        val idleY = sin(clock * 1.47f) * 0.0045f
+        ax += dx + (vmSwayX + idleX) * swayMul
+        ay -= dyUp + (vmSwayY + idleY) * swayMul
+        sc = sc.coerceIn(0.55f, 2.2f)
+        ax = ax.coerceIn(-0.40f, 1.40f)
+        ay = ay.coerceIn(-0.35f, 1.40f)
+
+        val b = vmBasis(vmBaseYawLeft - yawG, vmBasePitchUp - pitchG, rollG)
+        val cx = center[0]; val cy = center[1]; val cz = center[2]
+        val dRest = 3.65f * radius
+        val d = (dRest / sc).coerceAtLeast(0.15f)
+        val tanV = tan(Math.toRadians(fovDeg / 2.0)).toFloat()
+        val xc = (2f * ax - 1f) * d * tanV * aspect   // camera-space right offset of the gun centre
+        val yc = (1f - 2f * ay) * d * tanV            // camera-space up offset of the gun centre
+        val ex = cx - xc * b.r[0] - yc * b.u[0] - d * b.f[0]
+        val ey = cy - xc * b.r[1] - yc * b.u[1] - d * b.f[1]
+        val ez = cz - xc * b.r[2] - yc * b.u[2] - d * b.f[2]
+        camera.lookAt(
+            ex.toDouble(), ey.toDouble(), ez.toDouble(),
+            (ex + b.f[0]).toDouble(), (ey + b.f[1]).toDouble(), (ez + b.f[2]).toDouble(),
+            b.u[0].toDouble(), b.u[1].toDouble(), b.u[2].toDouble(),
+        )
     }
 
     override fun onNativeWindowChanged(surface: Surface) {
@@ -444,7 +703,7 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
                 val dt = if (lastFrameNanos == 0L) 0.016f else ((frameTimeNanos - lastFrameNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
                 lastFrameNanos = frameTimeNanos
                 step(dt)
-                applyCamera(dt)
+                applyCamera()
                 if (renderer.beginFrame(sc, frameTimeNanos)) {
                     renderer.render(view)
                     renderer.endFrame()
@@ -470,12 +729,32 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
                 pitchDeg += (restPitch - pitchDeg) * (dt * 1.4f).coerceAtMost(1f)
             }
         } else {
-            aim += (aimingTarget - aim) * (dt * 10f).coerceAtMost(1f)
-            // spring-damper recoil
-            kickVel -= kickPos * 150f * dt + kickVel * 13f * dt
-            kickPos += kickVel * dt
-            kickRotVel -= kickRot * 150f * dt + kickRotVel * 13f * dt
-            kickRot += kickRotVel * dt
+            val now = SystemClock.uptimeMillis()
+            val rl = vmReloadState(now)
+            val reloading = rl.active && rl.p > 0f && rl.p < 1f
+            val equip = smooth(vmEquipProgress(now))
+            val wantAds = vmAiming && !reloading && equip >= 0.6f
+            if (wantAds) {
+                vmAds = (vmAds + dt / (vmAimMs / 1000f)).coerceAtMost(1f)
+            } else {
+                // Exit at 0.75× enter speed; forced exit when a reload starts (≤ 80 ms).
+                val exitSec = if (reloading) 0.08f else (vmAimMs / 1000f) * 0.75f
+                vmAds = (vmAds - dt / exitSec.coerceAtLeast(0.01f)).coerceAtLeast(0f)
+            }
+            // spring-damper recoil: ωn≈16.7 rad/s, ζ≈0.57
+            vmKickVel += (-280f * vmKickPos - 19f * vmKickVel) * dt
+            vmKickPos += vmKickVel * dt
+            vmKickRotVel += (-280f * vmKickRot - 19f * vmKickRotVel) * dt
+            vmKickRot += vmKickRotVel * dt
+            vmKickYawVel += (-280f * vmKickYaw - 19f * vmKickYawVel) * dt
+            vmKickYaw += vmKickYawVel * dt
+            vmKickScaleVel += (-280f * vmKickScale - 19f * vmKickScaleVel) * dt
+            vmKickScale += vmKickScaleVel * dt
+            // look sway spring: ω≈14 rad/s, ζ≈0.75
+            vmSwayVX += (-196f * vmSwayX - 21f * vmSwayVX) * dt
+            vmSwayX = (vmSwayX + vmSwayVX * dt).coerceIn(-0.035f, 0.035f)
+            vmSwayVY += (-196f * vmSwayY - 21f * vmSwayVY) * dt
+            vmSwayY = (vmSwayY + vmSwayVY * dt).coerceIn(-0.035f, 0.035f)
         }
     }
 
@@ -603,8 +882,50 @@ fun WeaponStage3D(
 }
 
 /**
- * First-person weapon viewmodel rendered over the solo/AR HUD. [recoilSignal] is incremented on
- * every shot to trigger a spring recoil kick; [aiming] pulls the weapon toward the centre.
+ * Per-screen handle for feeding look-drag deltas into the viewmodel sway spring (the same drag
+ * handler that drives the controller look should call [onLookDelta]). Safe to call before the
+ * AndroidView is attached; calls are ignored until the stage exists.
+ */
+class WeaponViewmodelHandle {
+    @Volatile internal var view: WeaponStageView? = null
+
+    fun onLookDelta(dxPx: Float, dyPx: Float) {
+        view?.onLookDelta(dxPx, dyPx)
+    }
+
+    fun kick(strength: Float = 1f) {
+        view?.kick(strength)
+    }
+}
+
+/** ADS (aim-hold) anchor in screen fractions + viewmodel scale, per weapon (original baselines). */
+data class WeaponAdsAnchor(val x: Float, val y: Float, val scale: Float)
+
+fun weaponAdsAnchor(weaponId: String): WeaponAdsAnchor = when (weaponId) {
+    "raptor" -> WeaponAdsAnchor(0.50f, 0.645f, 1.16f)
+    "hornet" -> WeaponAdsAnchor(0.51f, 0.67f, 1.10f)
+    else -> WeaponAdsAnchor(0.50f, 0.66f, 1.12f)
+}
+
+/** Quick-draw equip duration in ms per weapon (original baseline). */
+fun weaponEquipMs(weaponId: String): Long = when (weaponId) {
+    "raptor" -> 520L
+    "hornet" -> 340L
+    else -> 420L
+}
+
+/**
+ * First-person weapon viewmodel rendered over the Solo / AR HUD. Rendered full-screen and
+ * transparent (the stage clears to alpha 0), with all motion driven inside [WeaponStageView]:
+ *
+ * - [recoilSignal] increments on every shot → impulse recoil spring (peak ≈65–70 ms, 90 % back by
+ *   ≈200–230 ms; adds up on full-auto via [autoFire]/[cooldownMs] burst ramp; ADS ×0.72; ×[recoilScale]).
+ * - [reloadSignal] / [reloadStartedAtMs] / [reloadDurationMs] / [reloadEmpty] drive the centre-reload
+ *   choreography (lift → canted hold at centre-right → swing right-down → centre mag/rack work →
+ *   second dip → upright settle); progress is derived per frame from uptime, so callers only need
+ *   to pass the timestamps (no per-frame recomposition required).
+ * - [aiming] blends to the ADS pose over [aimMs] (exit 0.75×; dropped quickly when a reload starts).
+ * - Idle breathing + look-drag sway live inside the stage (see [WeaponViewmodelHandle.onLookDelta]).
  */
 @Composable
 fun WeaponViewmodel3D(
@@ -613,6 +934,19 @@ fun WeaponViewmodel3D(
     aiming: Boolean,
     modifier: Modifier = Modifier,
     fov: Double = 40.0,
+    reloadSignal: Int = 0,
+    reloadStartedAtMs: Long = 0L,
+    reloadDurationMs: Long = 0L,
+    reloadEmpty: Boolean = true,
+    aimMs: Long = 150L,
+    cooldownMs: Long = 450L,
+    autoFire: Boolean = false,
+    recoilScale: Float = 1f,
+    adsX: Float = 0.50f,
+    adsY: Float = 0.66f,
+    adsScale: Float = 1.12f,
+    equipMs: Long = 420L,
+    handle: WeaponViewmodelHandle? = null,
 ) {
     val lastSignal = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(recoilSignal) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -630,23 +964,35 @@ fun WeaponViewmodel3D(
         )
         return
     }
+    val currentHandle by rememberUpdatedState(handle)
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             WeaponStageView(ctx).apply {
                 mode = WeaponStageView.Mode.VIEWMODEL
                 configure(assetPath, WeaponStageView.Mode.VIEWMODEL, 0f, 158f, -10f, 1f, false, fov)
+                configureViewmodel(
+                    assetPath, fov, aiming, reloadSignal, reloadStartedAtMs, reloadDurationMs, reloadEmpty,
+                    aimMs, cooldownMs, autoFire, recoilScale, adsX, adsY, adsScale, equipMs,
+                )
+                currentHandle?.view = this
             }
         },
         update = { v ->
-            v.configure(assetPath, WeaponStageView.Mode.VIEWMODEL, 0f, 158f, -10f, 1f, false, fov)
-            v.setAiming(aiming)
+            v.configureViewmodel(
+                assetPath, fov, aiming, reloadSignal, reloadStartedAtMs, reloadDurationMs, reloadEmpty,
+                aimMs, cooldownMs, autoFire, recoilScale, adsX, adsY, adsScale, equipMs,
+            )
             if (recoilSignal != lastSignal.intValue) {
                 if (recoilSignal > lastSignal.intValue) v.kick(1f)
                 lastSignal.intValue = recoilSignal
             }
+            if (currentHandle?.view == null) currentHandle?.view = v
         },
-        onRelease = { v -> v.release() },
+        onRelease = { v ->
+            if (currentHandle?.view === v) currentHandle?.view = null
+            v.release()
+        },
     )
 }
 

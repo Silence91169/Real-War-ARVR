@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
@@ -59,6 +60,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -104,6 +106,8 @@ import com.realwar.app.ui.components.PulseDot
 import com.realwar.app.ui.components.WeaponThumb
 import com.realwar.app.ui.gl.WeaponViewmodel3D
 import com.realwar.app.ui.gl.weaponAccent
+import com.realwar.app.ui.gl.weaponAdsAnchor
+import com.realwar.app.ui.gl.weaponEquipMs
 import com.realwar.app.ui.gl.weaponModelAsset
 import com.realwar.app.ui.components.MonoBadge
 import com.realwar.app.ui.components.Panel
@@ -133,6 +137,8 @@ import com.realwar.core.net.UdpTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.ceil
@@ -580,11 +586,14 @@ private fun ArLobbyHud(
         if (state.calibrated) {
             WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
             Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp)) {
+                val lobbyReady = state.phase == "ACTIVE" && state.tracking == "TRACKING" && (!state.roomActive || state.roomSynced)
                 ArCircleFire(
-                    enabled = state.phase == "ACTIVE" && state.tracking == "TRACKING" && state.cooldownFraction <= 0f && (!state.roomActive || state.roomSynced),
-                    cooldown = state.cooldownFraction,
+                    enabled = lobbyReady,
+                    progress = state.cooldownFraction,
+                    ready = lobbyReady && state.cooldownFraction <= 0f,
                     size = 64,
-                    onClick = { controller.fire() },
+                    onPress = { if (weapon.autoFire) controller.setTriggerHeld(true) else controller.fire() },
+                    onRelease = { if (weapon.autoFire) controller.setTriggerHeld(false) },
                 )
             }
         }
@@ -692,36 +701,96 @@ private fun ArLobbyHud(
 }
 
 @Composable
-private fun ArCircleFire(enabled: Boolean, cooldown: Float, size: Int = 76, onClick: () -> Unit) {
-    val ready = enabled && cooldown <= 0f
+private fun ArCircleFire(
+    enabled: Boolean,
+    progress: Float,
+    ready: Boolean,
+    label: String = "FIRE",
+    size: Int = 76,
+    onPress: () -> Unit,
+    onRelease: () -> Unit = {},
+) {
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(if (ready) Rw.Signal else Rw.PanelHigh)
             .border(2.dp, if (ready) Color(0xFFFF9B63) else Rw.Line, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .pointerInput(enabled) {
+                if (enabled) {
+                    detectTapGestures(
+                        onPress = {
+                            onPress()
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                onRelease()
+                            }
+                        },
+                    )
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (cooldown > 0f) {
+            if (progress > 0f && !ready) {
                 drawArc(
-                    Rw.Text.copy(alpha = 0.75f), -90f, 360f * cooldown.coerceIn(0f, 1f), false,
+                    if (label == "RELOAD") Rw.Amber.copy(alpha = 0.85f) else Rw.Text.copy(alpha = 0.75f),
+                    -90f, 360f * progress.coerceIn(0f, 1f), false,
                     topLeft = Offset(4.dp.toPx(), 4.dp.toPx()), size = Size(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx()),
                     style = Stroke(3.dp.toPx(), cap = StrokeCap.Round),
                 )
             }
         }
-        Text("FIRE", style = DisplayL.copy(fontSize = 17.sp, lineHeight = 19.sp), color = if (ready) Rw.OnAccent else if (enabled) Rw.Text else Rw.Muted)
+        Text(
+            label,
+            style = DisplayL.copy(fontSize = if (label.length > 4) 12.sp else 17.sp, lineHeight = 19.sp),
+            color = if (ready) Rw.OnAccent else if (enabled) Rw.Text else Rw.Muted,
+        )
+    }
+}
+
+@Composable
+private fun ArReloadChip(urgent: Boolean, onClick: () -> Unit) {
+    val ring = if (urgent) Rw.Danger else Rw.Text
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).background(Color(0xAA0B0D0F)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 1.7.dp.toPx()
+            drawCircle(ring, radius = size.minDimension / 2f - sw, style = Stroke(sw))
+            val r = size.minDimension * 0.22f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawArc(ring, -60f, 280f, false, topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2), style = Stroke(2.0.dp.toPx(), cap = StrokeCap.Round))
+            val a = Math.toRadians(-60.0)
+            val tip = Offset(c.x + r * kotlin.math.cos(a).toFloat(), c.y + r * kotlin.math.sin(a).toFloat())
+            val tx = -kotlin.math.sin(a).toFloat(); val ty = kotlin.math.cos(a).toFloat()
+            val nx = kotlin.math.cos(a).toFloat(); val ny = kotlin.math.sin(a).toFloat()
+            drawLine(ring, tip, Offset(tip.x + tx * (-6.5.dp.toPx()) + nx * 4.5.dp.toPx(), tip.y + ty * (-6.5.dp.toPx()) + ny * 4.5.dp.toPx()), 2.0.dp.toPx(), StrokeCap.Round)
+            drawLine(ring, tip, Offset(tip.x + tx * (-6.5.dp.toPx()) - nx * 4.5.dp.toPx(), tip.y + ty * (-6.5.dp.toPx()) - ny * 4.5.dp.toPx()), 2.0.dp.toPx(), StrokeCap.Round)
+        }
     }
 }
 
 @Composable
 private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state: ArUiState, gameMode: String, onExit: () -> Unit) {
     val g = state.game ?: return
-    val weapon = Weapons.all.firstOrNull { it.name == graph.settings.weapon.name } ?: graph.settings.weapon
     val self = g.players.firstOrNull { it.id == state.localId }
+    // Host-assigned loadout for this player (falls back to the local settings weapon before snapshot).
+    val weapon = Weapons.byIndex(self?.weaponId ?: Weapons.indexOf(graph.settings.weaponId))
     val isFfa = g.rules.mode == "FREE_FOR_ALL"
     val cooldown = state.cooldownFraction
-    val canFire = g.phase == GamePhase.PLAYING && self?.alive == true && state.tracking == "TRACKING" && state.calibrated &&
-        state.roomSynced && cooldown <= 0f && state.phase == "ACTIVE"
+    val hostNowNs = SystemClock.elapsedRealtimeNanos() + (state.clock?.offsetNs ?: 0L)
+    val magSize = self?.magSize ?: 0
+    val ammoLeft = self?.ammoLeft ?: 0
+    val reloading = self != null && magSize > 0 && self.reloadEndHostNs > hostNowNs
+    val emptyMag = magSize > 0 && !reloading && ammoLeft <= 0
+    val reloadElapsed = if (reloading && self != null) {
+        ((hostNowNs - self.reloadStartHostNs).toFloat() / (self.reloadEndHostNs - self.reloadStartHostNs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val canAct = g.phase == GamePhase.PLAYING && self?.alive == true && state.tracking == "TRACKING" && state.calibrated &&
+        state.roomSynced && state.phase == "ACTIVE"
+    val canFire = canAct && !reloading && (magSize == 0 || ammoLeft > 0)
+    val canPress = canFire
+    val fireReady = canFire && cooldown <= 0f
 
     // Tactical scoreboard top-centre
     Row(
@@ -759,7 +828,7 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
         FlatTag("K ${self?.kills ?: 0} · D ${self?.deaths ?: 0}", Rw.Muted)
     }
 
-    // Live 3D viewmodel + FIRE
+    // Live 3D viewmodel (full-screen transparent layer under the HUD) + FIRE/reload controls
     var arRecoil by remember { mutableIntStateOf(0) }
     var arLastFire by remember { mutableLongStateOf(0L) }
     if (state.firePulseAtMs != arLastFire) {
@@ -767,16 +836,66 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
         if (state.firePulseAtMs > 0L) arRecoil++
     }
     if (self?.alive == true && g.phase != GamePhase.ENDED) {
+        val ads = remember(weapon.id) { weaponAdsAnchor(weapon.id) }
+        val reloadStartedUptime = if (reloading && self != null) {
+            (SystemClock.uptimeMillis() - (hostNowNs - self.reloadStartHostNs) / 1_000_000L).coerceAtLeast(0L)
+        } else 0L
         WeaponViewmodel3D(
             assetPath = weaponModelAsset(weapon.id),
             recoilSignal = arRecoil,
             aiming = false,
-            modifier = Modifier.align(Alignment.BottomCenter).displayCutoutPadding().fillMaxWidth(0.42f).height(176.dp).offset(y = 6.dp),
+            modifier = Modifier.fillMaxSize(),
             fov = 40.0,
+            reloadSignal = ((self?.reloadStartHostNs ?: 0L) / 1_000_000L).toInt(),
+            reloadStartedAtMs = reloadStartedUptime,
+            reloadDurationMs = self?.reloadMs ?: 0L,
+            reloadEmpty = ammoLeft <= 0,
+            aimMs = weapon.aimMs,
+            cooldownMs = self?.fireCooldownMs ?: weapon.cooldownMs,
+            autoFire = weapon.autoFire,
+            recoilScale = weapon.recoilScale,
+            adsX = ads.x,
+            adsY = ads.y,
+            adsScale = ads.scale,
+            equipMs = weaponEquipMs(weapon.id),
         )
     }
+    // Ammo readout + reload chip above FIRE
+    val lowThreshold = if (magSize > 0) max(1, (magSize * 0.3f).roundToInt()) else 1
+    val lowAmmo = magSize > 0 && !reloading && ammoLeft in 1..lowThreshold
     Column(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ArCircleFire(enabled = canFire, cooldown = cooldown, size = 74, onClick = { controller.fire() })
+        if (magSize > 0) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (reloading) "RELOADING" else "$ammoLeft / $magSize",
+                    style = if (reloading) MonoM.copy(fontSize = 12.sp) else MonoL.copy(fontSize = 17.sp, lineHeight = 18.sp),
+                    color = when {
+                        reloading -> Rw.Amber
+                        emptyMag -> Rw.Danger
+                        lowAmmo -> Rw.Amber
+                        else -> Rw.Text
+                    },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val canReload = canAct && magSize > 0 && !reloading && ammoLeft < magSize
+            if (canReload) {
+                ArReloadChip(urgent = ammoLeft <= 0, onClick = { controller.reload() })
+            }
+            ArCircleFire(
+                enabled = canPress,
+                progress = if (reloading) reloadElapsed else cooldown,
+                ready = fireReady,
+                label = if (reloading) "RELOAD" else "FIRE",
+                size = 74,
+                onPress = {
+                    if (weapon.autoFire) controller.setTriggerHeld(true) else controller.fire()
+                },
+                onRelease = { if (weapon.autoFire) controller.setTriggerHeld(false) },
+            )
+        }
         Spacer(Modifier.height(3.dp))
         FlatTag(if (self?.alive != true) "DOWN" else weapon.name, Rw.Muted)
     }

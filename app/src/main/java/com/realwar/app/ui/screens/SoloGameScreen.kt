@@ -33,8 +33,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -79,6 +82,9 @@ import com.realwar.app.ui.components.MinButtonKind
 import com.realwar.app.ui.components.MinSwitch
 import com.realwar.app.ui.components.RwSheet
 import com.realwar.app.ui.gl.WeaponViewmodel3D
+import com.realwar.app.ui.gl.WeaponViewmodelHandle
+import com.realwar.app.ui.gl.weaponAdsAnchor
+import com.realwar.app.ui.gl.weaponEquipMs
 import com.realwar.app.ui.gl.weaponModelAsset
 import com.realwar.app.ui.theme.BodyS
 import com.realwar.app.ui.theme.DisplayL
@@ -98,11 +104,27 @@ import com.realwar.core.math.Quat
 import com.realwar.core.math.Vec3
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 private val simIntrinsics = CameraIntrinsics(1505f, 1505f, 540f, 960f, 1080, 1920)
+
+/** Pooled brass casing particle (normalised to viewport height so it scales across devices). */
+private data class Casing(
+    val t0: Long,
+    val vx: Float,      // viewport-heights per second, +right
+    val vy: Float,      // viewport-heights per second, +down (negative = up)
+    val spin: Float,    // deg/s
+    val size: Float,    // fraction of viewport height
+    val x0: Float,      // rest spawn in viewport fractions
+    val y0: Float,
+)
 
 /**
  * UI v3 Solo Training: carbon studio arena (ember horizon + hairline grid), neutral bone hologram
@@ -120,6 +142,9 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
     val weapon = Weapons.all.firstOrNull { it.name == state.weaponName } ?: graph.settings.weapon
     var soundOn by remember { mutableStateOf(graph.settings.audioEnabled) }
     var hapticsOn by remember { mutableStateOf(graph.settings.hapticsEnabled) }
+    val vmHandle = remember { WeaponViewmodelHandle() }
+    val casings = remember { mutableStateListOf<Casing>() }
+    var lastCasingShot by remember { mutableLongStateOf(-1L) }
 
     LaunchedEffect(Unit) {
         controller.start()
@@ -140,6 +165,30 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    // Spawn pooled brass casings on every shot (max 8 live; deterministic per shot).
+    LaunchedEffect(state.shotsFired, state.phase) {
+        // Restart / rematch resets shotsFired to 0 — reset the high-water mark so casings keep spawning.
+        if (state.shotsFired.toLong() < lastCasingShot) lastCasingShot = -1L
+        if (state.phase == GamePhase.PLAYING && state.shotsFired > lastCasingShot) {
+            val prev = lastCasingShot
+            lastCasingShot = state.shotsFired.toLong()
+            val nowT = SystemClock.uptimeMillis()
+            val from = if (prev < 0L) state.shotsFired else (prev.toInt() + 1)
+            for (n in from..state.shotsFired) {
+                val r = Random(n * 7919 + 17)
+                casings += Casing(
+                    t0 = nowT + (n - from).coerceAtMost(2) * 14L,
+                    vx = 0.42f + r.nextFloat() * 0.24f,
+                    vy = -(0.62f + r.nextFloat() * 0.26f),
+                    spin = (520f + r.nextFloat() * 520f) * (if (n % 2 == 0) 1f else -1f),
+                    size = 0.0105f + r.nextFloat() * 0.0025f,
+                    x0 = 0.615f + (r.nextFloat() - 0.5f) * 0.02f,
+                    y0 = 0.54f + (r.nextFloat() - 0.5f) * 0.02f,
+                )
+            }
+            while (casings.size > 8) casings.removeAt(0)
+        }
+    }
     BackHandler {
         when {
             confirmExit -> onExit()
@@ -156,28 +205,47 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
                     controller.onLookDrag(dragAmount.x, dragAmount.y)
+                    vmHandle.onLookDelta(dragAmount.x, dragAmount.y)
                 }
             },
         ) {
-            drawArena(state, nowMs)
-            drawBots(state, nowMs)
-            drawCrosshair(state, nowMs)
+            val kickY = sceneKickY(nowMs, state)
+            withTransform({ translate(0f, kickY) }) {
+                drawArena(state, nowMs)
+                drawBots(state, nowMs)
+            }
         }
 
-        // Live 3D first-person weapon viewmodel
+        // Live 3D first-person weapon viewmodel — full-screen transparent layer between arena and HUD.
         if (state.phase != GamePhase.ENDED && state.playerAlive && !state.paused) {
+            val ads = remember(weapon.id) { weaponAdsAnchor(weapon.id) }
             WeaponViewmodel3D(
                 assetPath = weaponModelAsset(weapon.id),
                 recoilSignal = state.shotsFired,
-                aiming = state.aiming,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.46f).height(186.dp).offset(y = 2.dp).graphicsLayer {
-                    val sinceShot = nowMs - state.shotPulseAtMs
-                    alpha = if (state.phase == GamePhase.LOBBY) 0.55f else 1f
-                    rotationZ = if (sinceShot in 0..110) -0.8f * (1f - sinceShot / 110f) else 0f
-                    translationY = if (sinceShot in 0..110) 4f * (1f - sinceShot / 110f) else 0f
-                },
+                aiming = state.aiming && state.reloadStartedAtMs == 0L,
+                modifier = Modifier.fillMaxSize(),
                 fov = 40.0,
+                reloadSignal = state.reloadCount,
+                reloadStartedAtMs = state.reloadStartedAtMs,
+                reloadDurationMs = state.reloadDurationMs,
+                reloadEmpty = state.reloadWasEmpty,
+                aimMs = weapon.aimMs,
+                cooldownMs = weapon.cooldownMs,
+                autoFire = weapon.autoFire,
+                recoilScale = weapon.recoilScale,
+                adsX = ads.x,
+                adsY = ads.y,
+                adsScale = ads.scale,
+                equipMs = weaponEquipMs(weapon.id),
+                handle = vmHandle,
             )
+        }
+
+        // Overlay above the weapon: casings, muzzle flash, reticle/hit feedback.
+        Canvas(Modifier.fillMaxSize()) {
+            drawCasings(casings, nowMs)
+            drawMuzzleFlash(state, nowMs)
+            drawCrosshair(state, nowMs)
         }
 
         // ---------- Minimal HUD ----------
@@ -226,7 +294,9 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
             }
             // Ammo top-right + Light-Wars-style vertical segmented ammo tick bar
             val reloading = state.reloadingFraction > 0f
-            val lowAmmo = state.ammoLeft <= max(1, state.magSize / 4)
+            val lowThreshold = max(1, (state.magSize * 0.3f).roundToInt())
+            val lowAmmo = !reloading && state.ammoLeft <= lowThreshold
+            val emptyAmmo = !reloading && state.ammoLeft <= 0
             Column(
                 Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(end = 24.dp, top = 10.dp),
                 horizontalAlignment = Alignment.End,
@@ -235,14 +305,19 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                     Text(
                         "${state.ammoLeft}",
                         style = MonoL.copy(fontSize = 32.sp, lineHeight = 31.sp),
-                        color = when { reloading -> Rw.Amber; lowAmmo -> Rw.Danger; else -> Rw.Text },
+                        color = when {
+                            reloading -> Rw.Amber
+                            emptyAmmo -> Rw.Danger
+                            lowAmmo -> Rw.Amber
+                            else -> Rw.Text
+                        },
                     )
                     Text(" / ${state.magSize}", style = MonoM.copy(fontSize = 14.sp), color = Rw.Muted, modifier = Modifier.padding(bottom = 4.dp))
                 }
                 Spacer(Modifier.height(6.dp))
                 // Vertical segmented ammo column (top = full, bottom 25% turns red)
                 val segs = state.magSize.coerceIn(1, 24)
-                val lowCut = max(1, segs / 4)
+                val lowCut = max(1, (segs * 0.3f).roundToInt())
                 Column(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalAlignment = Alignment.End,
@@ -250,18 +325,18 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                     for (idx in segs downTo 1) {
                         val filled = idx <= state.ammoLeft
                         val segColor = when {
-                            reloading -> Rw.Amber.copy(alpha = 0.45f)
-                            filled && idx <= lowCut -> Rw.Danger
+                            reloading -> if (idx <= lowCut) Rw.Amber.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f)
+                            filled && lowAmmo -> if (idx <= lowCut) Rw.Danger else Rw.Amber
                             filled -> Rw.Text
-                            idx <= lowCut -> Rw.Danger.copy(alpha = 0.25f)
-                            else -> Color.White.copy(alpha = 0.16f)
+                            lowAmmo -> Rw.Amber.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = 0.14f)
                         }
                         Box(Modifier.width(if (idx == lowCut) 16.dp else 12.dp).height(3.dp).background(segColor))
                     }
                 }
                 if (reloading || lowAmmo) {
                     Spacer(Modifier.height(4.dp))
-                    FlatTag(if (reloading) "RELOADING" else "LOW AMMO", if (reloading) Rw.Amber else Rw.Danger)
+                    FlatTag(if (reloading) "RELOADING" else "LOW AMMO", if (reloading || lowAmmo) Rw.Amber else Rw.Danger)
                 }
             }
             // Health rail left-middle (aligned cleanly with horizon)
@@ -280,26 +355,50 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                     )
                 }
             }
-            // AIM (hold) bottom-left
+            // AIM (hold) bottom-left — dimmed & inert while reloading
             Box(
                 Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 28.dp, bottom = 20.dp)
-                    .pointerInput(controller) {
+                    .pointerInput(controller, reloading) {
                         detectTapGestures(onPress = {
-                            controller.setAiming(true)
-                            tryAwaitRelease()
-                            controller.setAiming(false)
+                            if (!reloading) {
+                                controller.setAiming(true)
+                                tryAwaitRelease()
+                                controller.setAiming(false)
+                            }
                         })
                     },
-            ) { AimButton(active = state.aiming) }
-            // FIRE bottom-right
+            ) { AimButton(active = state.aiming && !reloading) }
+            // ReloadChip above-right of FIRE (appears after any shot while mag is not full)
+            val canReload = state.phase == GamePhase.PLAYING && state.playerAlive && !state.paused &&
+                !reloading && state.ammoLeft < state.magSize
+            if (canReload) {
+                Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 40.dp, bottom = 108.dp)) {
+                    ReloadChip(urgent = state.ammoLeft <= 0, onClick = { controller.reload() })
+                }
+            }
+            // Red "RELOAD" prompt near centre when low / empty
+            if ((lowAmmo || emptyAmmo) && state.playerAlive && !reloading && state.phase == GamePhase.PLAYING) {
+                val pulse = if (emptyAmmo) 0.66f + 0.34f * (0.5f + 0.5f * sin((nowMs % 1200L) / 1200f * 2f * PI.toFloat())) else 0.9f
+                Text(
+                    "RELOAD",
+                    style = DisplayL.copy(fontSize = 22.sp, lineHeight = 22.sp),
+                    color = Rw.Danger.copy(alpha = pulse),
+                    modifier = Modifier.align(Alignment.Center).offset(x = (-30).dp, y = 64.dp),
+                )
+            }
+            // FIRE bottom-right — press = immediate shot (or hold-to-fire for HORNET-9); disabled mid-reload
             Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 28.dp, bottom = 16.dp)) {
-                val enabled = state.phase == GamePhase.PLAYING && state.playerAlive && !state.paused && state.cooldownFraction <= 0f && !reloading
+                val canPull = state.phase == GamePhase.PLAYING && state.playerAlive && !state.paused && !reloading
+                val readyNow = canPull && state.cooldownFraction <= 0f && !reloading
                 FireButton(
                     label = if (reloading) "RELOAD" else "FIRE",
-                    enabled = enabled,
-                    ready = state.phase == GamePhase.PLAYING && state.playerAlive && !reloading && state.cooldownFraction <= 0f,
-                    progress = if (reloading) state.reloadingFraction else state.cooldownFraction,
-                    onClick = { controller.fire() },
+                    enabled = canPull,
+                    ready = readyNow,
+                    progress = if (reloading) (1f - state.reloadingFraction).coerceIn(0f, 1f) else state.cooldownFraction,
+                    onPress = {
+                        if (weapon.autoFire) controller.setTriggerHeld(true) else controller.fire()
+                    },
+                    onRelease = { if (weapon.autoFire) controller.setTriggerHeld(false) },
                 )
             }
         }
@@ -329,7 +428,7 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                         color = Rw.Text,
                     )
                     Spacer(Modifier.height(4.dp))
-                    FlatTag("DRAG TO AIM  ·  HOLD AIM TO ZOOM  ·  TAP FIRE", Rw.Muted)
+                    FlatTag(if (weapon.autoFire) "DRAG TO AIM  ·  HOLD AIM TO FOCUS  ·  HOLD FIRE = AUTO" else "DRAG TO AIM  ·  HOLD AIM TO FOCUS  ·  TAP FIRE", Rw.Muted)
                 }
             }
         }
@@ -475,14 +574,27 @@ private fun AimButton(active: Boolean) {
     }
 }
 
-/** Tactical FIRE trigger disc with outer steel bezel and progress arc. */
+/** Tactical FIRE trigger disc with outer steel bezel, progress arc and press/release hooks. */
 @Composable
-private fun FireButton(label: String, enabled: Boolean, progress: Float, ready: Boolean, onClick: () -> Unit) {
+private fun FireButton(label: String, enabled: Boolean, progress: Float, ready: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
     Box(
         Modifier.size(78.dp).clip(RoundedCornerShape(50))
             .background(if (ready) Rw.Signal else Rw.PanelHigh)
             .border(2.dp, if (ready) Color(0xFFFF9B63) else Rw.Line, RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick),
+            .pointerInput(enabled) {
+                if (enabled) {
+                    detectTapGestures(
+                        onPress = {
+                            onPress()
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                onRelease()
+                            }
+                        },
+                    )
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -496,6 +608,33 @@ private fun FireButton(label: String, enabled: Boolean, progress: Float, ready: 
             style = DisplayL.copy(fontSize = if (label.length > 4) 13.sp else 19.sp, lineHeight = 20.sp),
             color = if (ready) Rw.OnAccent else if (enabled) Rw.Text else Rw.Muted,
         )
+    }
+}
+
+/** Circular reload chip above-right of FIRE; turns danger red when the magazine is empty. */
+@Composable
+private fun ReloadChip(urgent: Boolean, onClick: () -> Unit) {
+    val ring = if (urgent) Rw.Danger else Rw.Text
+    Box(
+        Modifier.size(46.dp).clip(RoundedCornerShape(50))
+            .background(Color(0xAA0B0D0F))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 1.8.dp.toPx()
+            drawCircle(ring, radius = size.minDimension / 2f - sw, style = Stroke(sw))
+            // Original rotate-arrow glyph: 280° arc + small arrowhead.
+            val r = size.minDimension * 0.22f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawArc(ring, -60f, 280f, false, topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2), style = Stroke(2.1.dp.toPx(), cap = StrokeCap.Round))
+            val a = Math.toRadians(-60.0)
+            val tip = Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat())
+            val tx = -sin(a).toFloat(); val ty = cos(a).toFloat()
+            val nx = cos(a).toFloat(); val ny = sin(a).toFloat()
+            drawLine(ring, tip, Offset(tip.x + tx * (-7.dp.toPx()) + nx * 5.dp.toPx(), tip.y + ty * (-7.dp.toPx()) + ny * 5.dp.toPx()), 2.1.dp.toPx(), StrokeCap.Round)
+            drawLine(ring, tip, Offset(tip.x + tx * (-7.dp.toPx()) - nx * 5.dp.toPx(), tip.y + ty * (-7.dp.toPx()) - ny * 5.dp.toPx()), 2.1.dp.toPx(), StrokeCap.Round)
+        }
     }
 }
 
@@ -638,52 +777,118 @@ private fun DrawScope.drawBots(state: SoloUiState, nowMs: Long) {
     }
 }
 
+private fun DrawScope.sceneKickY(nowMs: Long, state: SoloUiState): Float {
+    val t = nowMs - state.shotPulseAtMs
+    if (state.shotPulseAtMs <= 0L || t < 0 || t > 320) return 0f
+    val ts = t / 1000f
+    val ampDeg = when {
+        state.aiming -> 0.7f
+        state.weaponName.contains("HORNET") -> 0.75f
+        else -> 1.1f
+    }
+    val deg = ampDeg * exp(-ts / 0.085f) * (1f - cos(ts / 0.035f))
+    return (deg / 40f) * size.height * 0.9f
+}
+
+private fun DrawScope.drawCasings(casings: List<Casing>, nowMs: Long) {
+    val h = size.height
+    val w = size.width
+    val gravity = 1.95f * h
+    for (c in casings) {
+        val t = (nowMs - c.t0) / 1000f
+        if (t < 0f || t > 0.42f) continue
+        val x = c.x0 * w + c.vx * h * t
+        val y = c.y0 * h + c.vy * h * t + 0.5f * gravity * t * t
+        val alpha = ((1f - t / 0.42f) / 0.25f).coerceIn(0f, 1f) * 0.95f
+        val len = c.size * h * 1.9f
+        val wid = c.size * h * 0.72f
+        val rad = Math.toRadians((c.spin * t).toDouble()).toFloat()
+        val cs = cos(rad); val sn = sin(rad)
+        val hx = len / 2f; val hy = wid / 2f
+        fun pt(px: Float, py: Float) = Offset(x + px * cs - py * sn, y + px * sn + py * cs)
+        val path = Path().apply {
+            val a = pt(-hx, -hy); moveTo(a.x, a.y)
+            val b = pt(hx, -hy); lineTo(b.x, b.y)
+            val c2 = pt(hx, hy); lineTo(c2.x, c2.y)
+            val d = pt(-hx, hy); lineTo(d.x, d.y)
+            close()
+        }
+        drawPath(path, Color(0xFFD79A4A).copy(alpha = alpha))
+        drawPath(path, Color(0xFF7A4E1E).copy(alpha = alpha * 0.8f), style = Stroke(0.8f))
+    }
+}
+
+private fun DrawScope.drawMuzzleFlash(state: SoloUiState, nowMs: Long) {
+    val since = nowMs - state.shotPulseAtMs
+    if (state.shotPulseAtMs <= 0L || since < 0 || since > 45) return
+    val a = (1f - since / 45f).coerceIn(0f, 1f)
+    val mx = size.width * (if (state.aiming) 0.462f else 0.545f)
+    val my = size.height * (if (state.aiming) 0.648f else 0.655f)
+    val r = size.height * (0.055f + 0.03f * (1f - a))
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFFFFF2C8).copy(alpha = 0.85f * a), Color(0xFFFFB347).copy(alpha = 0.5f * a), Color.Transparent),
+            center = Offset(mx, my), radius = r,
+        ),
+        radius = r, center = Offset(mx, my),
+    )
+    drawLine(Color(0xFFFFE3A8).copy(alpha = 0.8f * a), Offset(mx - r * 1.5f, my), Offset(mx + r * 1.5f, my), 2.2f, StrokeCap.Round)
+    drawLine(Color(0xFFFFE3A8).copy(alpha = 0.8f * a), Offset(mx, my - r * 1.0f), Offset(mx, my + r * 1.0f), 2.0f, StrokeCap.Round)
+}
+
 private fun DrawScope.drawCrosshair(state: SoloUiState, nowMs: Long) {
+    val reloading = state.reloadingFraction > 0f
     val c = Offset(size.width / 2f, size.height * 0.47f)
-    val locked = state.targetId != null && state.phase == GamePhase.PLAYING
-    val col = when {
-        state.hitMarker == HitMarkerKind.KILL -> Rw.Signal
-        locked -> Rw.Signal
-        else -> Rw.Text.copy(alpha = 0.92f)
+    if (!reloading) {
+        val sinceShot = (nowMs - state.shotPulseAtMs).coerceAtLeast(0L)
+        val shotKick = if (state.shotPulseAtMs > 0L) 6.dp.toPx() * exp(-sinceShot / 70f) else 0f
+        val locked = state.targetId != null && state.phase == GamePhase.PLAYING
+        if (state.aiming) {
+            // ADS: compact 4-tick reticle, gap expands on each shot and springs back.
+            val base = 6.dp.toPx() + shotKick
+            val len = 7.dp.toPx(); val sw = 1.9.dp.toPx()
+            val col = if (locked) Rw.Signal else Rw.Text.copy(alpha = 0.95f)
+            for (pass in 0..1) {
+                val cc = if (pass == 0) Color.Black.copy(alpha = 0.5f) else col
+                val w = if (pass == 0) sw + 2.dp.toPx() else sw
+                drawLine(cc, Offset(c.x - base - len, c.y), Offset(c.x - base, c.y), w, StrokeCap.Round)
+                drawLine(cc, Offset(c.x + base, c.y), Offset(c.x + base + len, c.y), w, StrokeCap.Round)
+                drawLine(cc, Offset(c.x, c.y - base - len), Offset(c.x, c.y - base), w, StrokeCap.Round)
+                drawLine(cc, Offset(c.x, c.y + base), Offset(c.x, c.y + base + len), w, StrokeCap.Round)
+            }
+            drawCircle(col, 1.8.dp.toPx(), c)
+            if (locked) drawCircle(Rw.Signal.copy(alpha = 0.8f), 22.dp.toPx(), c, style = Stroke(1.3.dp.toPx()))
+        } else {
+            // Hip: no crosshair clutter, just a dim 2 dp accessibility dot.
+            drawCircle(Color.White.copy(alpha = 0.24f), 2.0.dp.toPx(), c)
+            if (locked) drawCircle(Rw.Signal.copy(alpha = 0.55f), 20.dp.toPx(), c, style = Stroke(1.2.dp.toPx()))
+        }
     }
-    val aimSpread = if (state.aiming) -3.dp.toPx() else 0f
-    val gap = 9.dp.toPx() + aimSpread; val len = 8.dp.toPx(); val sw = 1.7.dp.toPx()
-    // subtle dark under-stroke for contrast on any background
-    for (pass in 0..1) {
-        val cc = if (pass == 0) Color.Black.copy(alpha = 0.45f) else col
-        val width = if (pass == 0) sw + 2.dp.toPx() else sw
-        drawLine(cc, Offset(c.x - gap - len, c.y), Offset(c.x - gap, c.y), width, StrokeCap.Round)
-        drawLine(cc, Offset(c.x + gap, c.y), Offset(c.x + gap + len, c.y), width, StrokeCap.Round)
-        drawLine(cc, Offset(c.x, c.y - gap - len), Offset(c.x, c.y - gap), width, StrokeCap.Round)
-        drawLine(cc, Offset(c.x, c.y + gap), Offset(c.x, c.y + gap + len), width, StrokeCap.Round)
-    }
-    drawCircle(col, 1.7.dp.toPx(), c)
-    if (locked) {
-        val r = 22.dp.toPx()
-        drawCircle(Rw.Signal.copy(alpha = 0.85f), r, c, style = Stroke(1.4.dp.toPx()))
-    }
-    if (state.aiming) {
-        val r = 32.dp.toPx()
-        drawArc(Rw.Signal.copy(alpha = 0.6f), -60f, 120f, false, topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2), style = Stroke(1.3.dp.toPx(), cap = StrokeCap.Round))
-        drawArc(Rw.Signal.copy(alpha = 0.6f), 120f, 120f, false, topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2), style = Stroke(1.3.dp.toPx(), cap = StrokeCap.Round))
-    }
-    // shot tracer
+    // muzzle-to-crosshair shot tracer
     val sinceShot = nowMs - state.shotPulseAtMs
-    if (sinceShot in 0..130) {
-        val a = 1f - sinceShot / 130f
-        val start = Offset(size.width * 0.5f + 30.dp.toPx(), size.height * 0.86f)
-        drawLine(Brush.linearGradient(listOf(Rw.Signal.copy(alpha = 0f), Rw.Signal.copy(alpha = 0.7f * a), Color.White.copy(alpha = 0.9f * a)), start = start, end = c), start, c, 3.5f * a + 1f, StrokeCap.Round)
+    if (sinceShot in 0..120) {
+        val a = 1f - sinceShot / 120f
+        val start = Offset(size.width * 0.60f, size.height * 0.72f)
+        drawLine(
+            Brush.linearGradient(
+                listOf(Rw.Signal.copy(alpha = 0f), Rw.Signal.copy(alpha = 0.65f * a), Color(0xFFF3E3C3).copy(alpha = 0.9f * a)),
+                start = start, end = c,
+            ),
+            start, c, 3.2f * a + 1f, StrokeCap.Round,
+        )
     }
-    // hit marker
+    // hit marker — 4 diagonal strokes: scale in over 50 ms, hold to 140 ms, fade by 200 ms
     val sinceHit = nowMs - state.hitMarkerAtMs
-    if (state.hitMarker != null && sinceHit in 0..800) {
-        val p = sinceHit / 800f
-        val a = (1f - p * p).coerceIn(0f, 1f)
-        val inner = 9.dp.toPx() + p * 4.dp.toPx(); val outer = 20.dp.toPx() + p * 7.dp.toPx()
+    if (state.hitMarker != null && sinceHit in 0..200) {
+        val inT = (sinceHit / 50f).coerceIn(0f, 1f)
+        val scale = 0.65f + 0.35f * inT
+        val a = (if (sinceHit <= 140) 1f else 1f - (sinceHit - 140) / 60f).coerceIn(0f, 1f)
+        val inner = 10.dp.toPx() * scale
+        val outer = 21.dp.toPx() * scale
         val kill = state.hitMarker == HitMarkerKind.KILL
-        val mc = if (kill) Rw.Signal else Color.White
+        val mc = if (kill) Rw.Signal else Color(0xFFF2EFE9)
         for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-            drawLine(mc.copy(alpha = a), Offset(c.x + sx * inner, c.y + sy * inner), Offset(c.x + sx * outer, c.y + sy * outer), if (kill) 3.8.dp.toPx() else 2.8.dp.toPx(), StrokeCap.Round)
+            drawLine(mc.copy(alpha = a), Offset(c.x + sx * inner * 0.72f, c.y + sy * inner * 0.72f), Offset(c.x + sx * outer, c.y + sy * outer), if (kill) 3.8.dp.toPx() else 2.8.dp.toPx(), StrokeCap.Round)
         }
     }
 }
