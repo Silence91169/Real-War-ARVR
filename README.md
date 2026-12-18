@@ -10,6 +10,15 @@ Source of truth: [`docs/LIGHTS_WAR_AR_SPEC.md`](docs/LIGHTS_WAR_AR_SPEC.md) (cop
 
 **Look & feel (updated 2026-12-19):** bright **Cobalt** tactical FPS look (royal/cerulean backdrop with skyline + light shafts, vivid orange accent, Barlow Condensed headings, system sans body, JetBrains Mono numerals), plus the full-screen **3D weapon viewmodel** on Solo and AR: measured centre-reload choreography (lift / canted hold / swing right-down / centre mag-rack work / second dip / settle), aim-down-sights pose blending, spring recoil with full-auto burst ramp, idle breathing and look-drag sway (see `docs/GUN_VISUALS_IMPLEMENTATION.md`). Three original procedural PBR weapons (MK-17 PULSE carbine, RAPTOR-50 scoped rail rifle, HORNET-9 autocarbine) rendered live with Filament; original procedural quadcopter drone art for the new **AR Drone Solo**. No Light Wars assets are bundled.
 
+## New in this branch (2026-12-19)
+
+- **Shots can't pass through bodies:** a dead player (still standing in the room, out of the game) or a teammate now blocks the shot, so a live player behind them is never damaged. B shooting dead A never touches C.
+- **Medkits and ammo crates in the room:** the host places 2 medkits (+50 HP) and 2 ammo crates (+2 spare magazines) around the play area in front of the ALPHA poster. Walk within ~0.9 m to grab one; they respawn after 20 s. A compass on the HUD points to the nearest one you need.
+- **Spare ammo:** you spawn with 3 spare magazines; the HUD shows `magazine / spare`. Run dry and you need an ammo crate.
+- **Room codes:** the host sees a short code like `6061-B34`; friends type the code (or the IP) to join. Up to 8 players on the same Wi-Fi or hotspot.
+- **Match report:** K/D, accuracy, damage dealt and taken, best streak, medkits and ammo packs, plus full 8-player standings.
+- **Realistic gun finishes:** black anodised aluminium, polymer, parkerised steel and FDE accents instead of glowing orange strips (original models).
+
 ## Status at a glance
 
 | Area | State |
