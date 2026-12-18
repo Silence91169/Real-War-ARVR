@@ -193,6 +193,16 @@ data class ArGameSnapshot(
     }
 }
 
+/** A room heard on the local network; [joinAddress] goes straight into startRoom. */
+data class ArFoundRoom(
+    val hostName: String,
+    val joinAddress: String,
+    val roomCode: String,
+    val players: Int,
+    val maxPlayers: Int,
+    val phase: String,
+)
+
 data class ArUiState(
     val phase: String = "INIT",
     val error: String? = null,
@@ -254,4 +264,5 @@ data class ArUiState(
     val pickupBearingDeg: Float? = null,
     val pickupFlashAtMs: Long = 0L,
     val pickupFlashText: String? = null,
+    val foundRooms: List<ArFoundRoom> = emptyList(),
 )

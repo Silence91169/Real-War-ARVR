@@ -80,6 +80,7 @@ import com.google.ar.core.ArCoreApk
 import com.realwar.app.AppGraph
 import com.realwar.app.ar.ArController
 import com.realwar.app.ar.ArGameSnapshot
+import com.realwar.app.ar.ArFoundRoom
 import com.realwar.app.ar.ArLinkMode
 import com.realwar.app.ar.ArMarkerKind
 import com.realwar.app.ar.ArPlayerUi
@@ -363,6 +364,12 @@ private fun ArHud(
             } else permNote = "Nearby Connections needs location + Bluetooth/Nearby Wi-Fi permissions (Android 12+)."
         }
     }
+    // Listen for rooms on this Wi-Fi while the join tab is open and we are not in a room yet.
+    DisposableEffect(selectedLink, state.roomActive) {
+        if (selectedLink == ArLinkMode.UDP_CLIENT && !state.roomActive) controller.startLanScan() else controller.stopLanScan()
+        onDispose { }
+    }
+    DisposableEffect(Unit) { onDispose { controller.stopLanScan() } }
     var matchSeqSeen by remember { mutableStateOf(-1) }
     var matchPhaseSeen by remember { mutableStateOf<GamePhase?>(null) }
 
@@ -503,10 +510,17 @@ private fun ArHud(
                 hostAddress = hostAddress, onHostAddress = { hostAddress = it.trim().take(40) },
                 portText = portText, onPortText = { portText = it.filter(Char::isDigit).take(5) },
                 permNote = permNote,
-                onStartUdp = {
+                onStartUdp = { found ->
                     val p = portText.toIntOrNull()?.coerceIn(1024, 65000) ?: 47800
-                    graph.settings.lastHostAddress = hostAddress.trim(); graph.settings.hostPort = p
-                    controller.startRoom(selectedLink, hostAddress.trim(), p)
+                    if (found != null) {
+                        // Tapped a room heard on this Wi-Fi: no typing needed.
+                        hostAddress = found.roomCode
+                        graph.settings.lastHostAddress = found.roomCode
+                        controller.startRoom(ArLinkMode.UDP_CLIENT, found.joinAddress, p)
+                    } else {
+                        graph.settings.lastHostAddress = hostAddress.trim(); graph.settings.hostPort = p
+                        controller.startRoom(selectedLink, hostAddress.trim(), p)
+                    }
                 },
                 onStartNearby = {
                     val perms = arNearbyPermissions()
@@ -580,7 +594,7 @@ private fun ArLobbyHud(
     graph: AppGraph, controller: ArController, state: ArUiState, gameMode: String, isFfa: Boolean,
     selectedLink: ArLinkMode, onSelectLink: (ArLinkMode) -> Unit,
     hostAddress: String, onHostAddress: (String) -> Unit, portText: String, onPortText: (String) -> Unit,
-    permNote: String?, onStartUdp: () -> Unit, onStartNearby: () -> Unit, onExit: () -> Unit,
+    permNote: String?, onStartUdp: (ArFoundRoom?) -> Unit, onStartNearby: () -> Unit, onExit: () -> Unit,
 ) {
     val weapon = graph.settings.weapon
     Box(Modifier.fillMaxSize()) {
@@ -628,16 +642,32 @@ private fun ArLobbyHud(
                             }
                             EmberField(portText, onPortText, Modifier.width(58.dp), textSize = 13)
                             Spacer(Modifier.width(8.dp))
-                            MinButton("Open Room", { graph.sound.uiTap(); onStartUdp() }, Modifier.width(138.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                            MinButton("Open Room", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(138.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
                         }
                     }
                     ArLinkMode.UDP_CLIENT -> {
+                        if (state.foundRooms.isEmpty()) {
+                            FlatTag("SEARCHING THIS WI-FI FOR ROOMS…  or type the host's room code", Rw.Muted)
+                        } else {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                                state.foundRooms.forEach { room ->
+                                    val joinable = room.players < room.maxPlayers && room.phase != "PLAYING"
+                                    MinButton(
+                                        "${room.hostName}  ${room.players}/${room.maxPlayers}" + (if (room.phase == "PLAYING") "  LIVE" else ""),
+                                        { if (joinable) { graph.sound.uiTap(); onStartUdp(room) } },
+                                        Modifier.padding(end = 6.dp),
+                                        kind = if (joinable) MinButtonKind.PRIMARY else MinButtonKind.GHOST, height = 34.dp, fontSize = 14,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "room code or host ip", textSize = 13)
                             Spacer(Modifier.width(6.dp))
                             EmberField(portText, onPortText, Modifier.width(54.dp), textSize = 13)
                             Spacer(Modifier.width(8.dp))
-                            MinButton("Join Room", { graph.sound.uiTap(); onStartUdp() }, Modifier.width(132.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                            MinButton("Join Room", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(132.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
                         }
                     }
                     ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT -> {

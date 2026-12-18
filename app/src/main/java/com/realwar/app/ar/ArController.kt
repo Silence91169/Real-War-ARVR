@@ -74,6 +74,10 @@ import com.realwar.core.net.Transport
 import com.realwar.core.net.TransportRole
 import com.realwar.core.net.UdpTransport
 import com.realwar.core.net.RoomCode
+import com.realwar.core.net.LanBeacon
+import com.realwar.core.net.LanBeaconBroadcaster
+import com.realwar.core.net.LanBeaconListener
+import com.realwar.core.net.LanRoom
 import com.realwar.core.pose.PoseHistoryBuffer
 import com.realwar.core.pose.PoseRecord
 import com.realwar.core.pose.TrackingState
@@ -146,6 +150,11 @@ class ArController(
     private var lastDisplayH = -1
     private var destroyed = false
     private var wakeLock: PowerManager.WakeLock? = null
+    // LAN room discovery: hosts broadcast a beacon, joiners list rooms they hear (tap to join).
+    private var beaconBroadcaster: LanBeaconBroadcaster? = null
+    private var beaconListener: LanBeaconListener? = null
+    private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+    @Volatile private var foundRooms: List<LanRoom> = emptyList()
     private var sessionError: String? = null
 
     private val sharedFrame = SharedFrameEstimator(SharedFrameEstimator.defaultAnchors(8f))
@@ -388,6 +397,7 @@ class ArController(
             glView.onPause()
             stopTickerLocked()
             stopRoomInternal()
+            stopLanScan()
             runCatching { session?.close() }
             session = null
             releaseWakeLock()
@@ -600,6 +610,8 @@ class ArController(
             node.addListener(roomListener)
             room = node
             node.start()
+            if (mode == ArLinkMode.UDP_HOST) startBeacon(port)
+            else stopLanScan()
             telemetry.logEvent("ar_room_start", mapOf("mode" to mode.name, "localId" to localId, "host" to hostAddress, "port" to port))
             addFeed(if (mode.isHost) "ROOM OPEN — SHARE YOUR ROOM CODE" else "LINKING TO HOST…")
         } catch (t: Throwable) {
@@ -618,6 +630,8 @@ class ArController(
         val r = room
         val t = transport
         room = null; transport = null
+        runCatching { beaconBroadcaster?.stop() }
+        beaconBroadcaster = null
         runCatching { r?.stop() }
         runCatching { t?.stop() }
         matchRunning = false
@@ -639,6 +653,41 @@ class ArController(
         triggerHeld = false
         mainHandler.removeCallbacks(triggerRepeat)
         if (r != null) telemetry.logEvent("ar_room_stop")
+    }
+
+    private fun startBeacon(port: Int) {
+        beaconBroadcaster?.stop()
+        beaconBroadcaster = LanBeaconBroadcaster {
+            val st = room?.currentRoomState()
+            val phase = when {
+                gameEngine?.phase == GamePhase.PLAYING -> "PLAYING"
+                matchRunning -> "ENDED"
+                else -> "LOBBY"
+            }
+            LanBeacon.encode(settings.callsign, port, st?.players?.size ?: 1, 8, phase)
+        }.also { it.start() }
+    }
+
+    /** Starts listening for hosts on this Wi-Fi / hotspot. Safe to call repeatedly. */
+    fun startLanScan() {
+        if (beaconListener != null) return
+        runCatching {
+            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            multicastLock = wm?.createMulticastLock("RealWar:lanScan")?.apply { setReferenceCounted(false); acquire() }
+        }
+        val l = LanBeaconListener { rooms ->
+            foundRooms = rooms
+            mainHandler.post { publishState() }
+        }
+        if (l.start()) beaconListener = l else { runCatching { multicastLock?.release() }; multicastLock = null }
+    }
+
+    fun stopLanScan() {
+        beaconListener?.stop()
+        beaconListener = null
+        runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
+        multicastLock = null
+        if (foundRooms.isNotEmpty()) { foundRooms = emptyList(); mainHandler.post { publishState() } }
     }
 
     fun requestResync() {
@@ -1839,6 +1888,7 @@ class ArController(
                 cooldownFraction = cooldown, feed = feed.toList(), lastVetoSummary = lastVetoSummary,
                 roomCode = code, pickupHint = hint?.first, pickupBearingDeg = hint?.second,
                 pickupFlashAtMs = pickupFlashAtMs, pickupFlashText = pickupFlashText,
+                foundRooms = foundRooms.map { ArFoundRoom(it.hostName, it.joinAddress, it.roomCode ?: it.address, it.players, it.maxPlayers, it.phase) },
             )
         }
     }
