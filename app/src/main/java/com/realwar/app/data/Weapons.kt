@@ -19,6 +19,14 @@ data class WeaponSpec(
     val cardTop: Color,
     val cardBottom: Color,
     val blurb: String,
+    /** ADS / aim-hold transition duration in ms (per-weapon original baseline, see gun-motion spec). */
+    val aimMs: Long = 150L,
+    /** Extra scene zoom while aiming (1.0 = no zoom; scene zoom = 1 + adsZoomAdd). */
+    val adsZoomAdd: Float = 0.22f,
+    /** Viewmodel recoil strength multiplier relative to the baseline kick. */
+    val recoilScale: Float = 1f,
+    /** True for full-auto weapons that support press-and-hold FIRE (HORNET-9). */
+    val autoFire: Boolean = false,
 ) {
     val rpm: Int get() = (60_000f / cooldownMs).roundToInt()
     val statBars: List<Pair<String, Pair<String, Float>>>
@@ -37,18 +45,21 @@ object Weapons {
         damage = 34, cooldownMs = 450, magSize = 17, reloadMs = 1400, accuracyBar = 0.78f,
         cardTop = Color(0xFF1F6B4D), cardBottom = Color(0xFF57D68D),
         blurb = "Balanced burst-carbine. 3 hits to eliminate, 17-round cell, fast reload. The default Real War loadout.",
+        aimMs = 150, adsZoomAdd = 0.22f, recoilScale = 1.00f, autoFire = false,
     )
     val RAPTOR = WeaponSpec(
         id = "raptor", name = "RAPTOR-50", classLabel = "PRIMARY", rarity = "RARE", rarityColor = Rw.Cyan,
         damage = 50, cooldownMs = 900, magSize = 8, reloadMs = 1800, accuracyBar = 0.95f,
         cardTop = Color(0xFF1E4E9E), cardBottom = Color(0xFF6DB9FF),
         blurb = "Long-range rail rifle. 2 hits to eliminate, slower cycle, 8-round magazine. Built for 20 m poster lanes.",
+        aimMs = 200, adsZoomAdd = 0.80f, recoilScale = 1.20f, autoFire = false,
     )
     val HORNET = WeaponSpec(
         id = "hornet", name = "HORNET-9", classLabel = "PRIMARY", rarity = "UNCOMMON", rarityColor = Rw.Signal,
         damage = 22, cooldownMs = 280, magSize = 24, reloadMs = 1200, accuracyBar = 0.55f,
         cardTop = Color(0xFF1F6B4D), cardBottom = Color(0xFF57D68D),
         blurb = "Close-quarters autocarbine. 5 hits to eliminate but the fastest follow-up in the armory.",
+        aimMs = 110, adsZoomAdd = 0.28f, recoilScale = 0.60f, autoFire = true,
     )
     val all = listOf(MK17, RAPTOR, HORNET)
     fun byId(id: String): WeaponSpec = all.firstOrNull { it.id == id } ?: MK17

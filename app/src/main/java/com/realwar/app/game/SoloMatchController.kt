@@ -108,6 +108,8 @@ data class SoloUiState(
     val reloadDurationMs: Long = 0L,
     /** Increments on every reload start (one-shot animation/audio trigger). */
     val reloadCount: Int = 0,
+    /** True when the current reload started from an empty magazine (vs manual/tactical reload). */
+    val reloadWasEmpty: Boolean = false,
     val aiming: Boolean = false,
     val weaponName: String = "MK-17 PULSE",
 )
@@ -188,6 +190,8 @@ class SoloMatchController(
     private var reloadEndNs: Long = 0L
     private var reloadStartedAtMs: Long = 0L
     private var reloadCount: Int = 0
+    private var reloadWasEmpty: Boolean = false
+    @Volatile private var triggerHeld: Boolean = false
     private var aiming: Boolean = false
 
     private val _state = MutableStateFlow(SoloUiState())
@@ -234,6 +238,9 @@ class SoloMatchController(
         reloadEndNs = 0L
         reloadStartedAtMs = 0L
         reloadCount = 0
+        reloadWasEmpty = false
+        triggerHeld = false
+        aiming = false
         aiming = false
         feed.clear()
         yaw = 0f; pitch = 0f
@@ -267,11 +274,33 @@ class SoloMatchController(
     fun onLookDrag(dx: Float, dy: Float) {
         val s = _state.value
         if (s.paused || s.phase == GamePhase.ENDED) return
-        yaw = (yaw - dx * 0.0021f).coerceIn(-1.25f, 1.25f)
-        pitch = (pitch - dy * 0.0017f).coerceIn(-0.42f, 0.42f)
+        // Aiming down sights tightens look sensitivity (0.7x) so the zoomed view stays controllable.
+        val sens = if (s.aiming) 0.7f else 1f
+        yaw = (yaw - dx * 0.0021f * sens).coerceIn(-1.25f, 1.25f)
+        pitch = (pitch - dy * 0.0017f * sens).coerceIn(-0.42f, 0.42f)
     }
 
-    fun setAiming(value: Boolean) { aiming = value }
+    /** Aim/ADS hold. Ignored while reloading, dead, paused or outside a live match. */
+    fun setAiming(value: Boolean) {
+        val s = _state.value
+        aiming = value && reloadEndNs == 0L && s.playerAlive && s.phase == GamePhase.PLAYING && !s.paused
+    }
+
+    /**
+     * Press-and-hold FIRE for full-auto weapons (HORNET-9). One immediate shot, then the tick loop
+     * repeats at the weapon's cooldown. Ignored for semi-auto weapons. Any reload start, pause,
+     * death or end clears the held state so a finger held across a reload never auto-fires.
+     */
+    fun setTriggerHeld(held: Boolean) {
+        if (!weapon.autoFire) { triggerHeld = false; return }
+        if (!held) { triggerHeld = false; return }
+        val s = _state.value
+        if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive || reloadEndNs > now()) {
+            triggerHeld = false; return
+        }
+        triggerHeld = true
+        fire()
+    }
 
     fun togglePause() {
         val s = _state.value
@@ -292,6 +321,7 @@ class SoloMatchController(
                 reloadEndNs += delta
                 reloadStartedAtMs += delta / 1_000_000L
             }
+            triggerHeld = false
             if (lastTelemetryNs > 0L) lastTelemetryNs += delta
             lastTickNs = t
             pausedAtNs = 0L
@@ -381,6 +411,7 @@ class SoloMatchController(
                 if (reloadEndNs > 0L && t >= reloadEndNs) {
                     reloadEndNs = 0L
                     reloadStartedAtMs = 0L
+                    reloadWasEmpty = false
                     ammoLeft = weapon.magSize
                     sound.respawn()
                 }
@@ -391,11 +422,19 @@ class SoloMatchController(
                     // and give bots a new grace window so respawns are not instant volleys.
                     reloadEndNs = 0L
                     reloadStartedAtMs = 0L
+                    reloadWasEmpty = false
+                    triggerHeld = false
+                    aiming = false
                     ammoLeft = weapon.magSize
                     botSims.forEach { it.nextFireNs = t + RESPAWN_GRACE_NS + (rng.nextFloat() * RESPAWN_GRACE_JITTER_NS).toLong() }
                     sound.respawn()
                 }
                 lastPlayerAlive = aliveNow
+                // Full-auto hold: repeat at the engine's cooldown cadence; never across a reload.
+                if (triggerHeld) {
+                    if (!weapon.autoFire || reloadEndNs > 0L || engine.player(1)?.alive != true) triggerHeld = false
+                    else fire()
+                }
                 botFireTick(t)
                 collectEngineEvents(t)
                 if (engine.phase == GamePhase.ENDED) handleMatchEnd(t)
@@ -503,10 +542,14 @@ class SoloMatchController(
         return best
     }
 
-    private fun beginReload(t: Long) {
+    private fun beginReload(t: Long, empty: Boolean) {
         reloadEndNs = t + weapon.reloadMs * 1_000_000L
         reloadStartedAtMs = SystemClock.uptimeMillis()
         reloadCount++
+        reloadWasEmpty = empty
+        // Reload start always drops ADS and clears any held FIRE state (no latched trigger).
+        aiming = false
+        triggerHeld = false
     }
 
     /** Manual reload: blocked while paused, dead, already reloading or with a full magazine. */
@@ -515,7 +558,7 @@ class SoloMatchController(
         if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive) return
         val t = now()
         if (reloadEndNs > t || ammoLeft >= weapon.magSize) return
-        beginReload(t)
+        beginReload(t, empty = false)
         sound.uiTap()
         publish(t)
     }
@@ -527,13 +570,13 @@ class SoloMatchController(
         val t = now()
         if (reloadEndNs > 0L) return
         if (ammoLeft <= 0) {
-            beginReload(t)
+            beginReload(t, empty = true)
             sound.uiTap(); publish(t); return
         }
         val seq = (engine.player(1)?.shotsFired ?: s.shotsFired) + 1
         if (!engine.tryFire(1, seq, t)) return
         ammoLeft--
-        if (ammoLeft <= 0) beginReload(t)
+        if (ammoLeft <= 0) beginReload(t, empty = true)
         val startNs = now()
         val cam = CameraModel(cameraPose(), cameraIntrinsics)
         val nowRecords = botSims.associate { it.id to it.history.snapshot() }
@@ -650,6 +693,7 @@ class SoloMatchController(
             reloadStartedAtMs = if (reloadEndNs > t) reloadStartedAtMs else 0L,
             reloadDurationMs = weapon.reloadMs,
             reloadCount = reloadCount,
+            reloadWasEmpty = if (reloadEndNs > t) reloadWasEmpty else false,
             aiming = aiming,
             weaponName = weapon.name,
         )

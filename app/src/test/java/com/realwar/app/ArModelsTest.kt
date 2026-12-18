@@ -3,11 +3,13 @@ package com.realwar.app
 import com.realwar.app.ar.ArGameRulesUi
 import com.realwar.app.ar.ArGameSnapshot
 import com.realwar.app.ar.ArPlayerUi
+import com.realwar.app.data.Weapons
 import com.realwar.core.net.ControlPacket
 import com.realwar.core.net.WireCodec
 import com.realwar.core.game.GamePhase
 import com.realwar.core.telemetry.MiniJson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -174,5 +176,23 @@ class ArModelsTest {
         val back = ArGameSnapshot.fromCompactMap(sMap, selfId = 1, hostId = 1)!!
         assertEquals(8, back.players.size)
         assertTrue(back.players.all { it.magSize == 8 && it.ammoLeft == 0 && it.reloadStartHostNs == farFuture - 1_800_000_000L && it.reloadEndHostNs == farFuture })
+    }
+
+    @Test fun weaponMetaCarriesGunMotionBaselines() {
+        val mk = Weapons.byId("mk17")
+        val raptor = Weapons.byId("raptor")
+        val hornet = Weapons.byId("hornet")
+        assertEquals(150L, mk.aimMs)
+        assertEquals(200L, raptor.aimMs)
+        assertEquals(110L, hornet.aimMs)
+        assertTrue("HORNET-9 is the full-auto weapon", hornet.autoFire)
+        assertFalse(mk.autoFire)
+        assertFalse(raptor.autoFire)
+        assertEquals(1.00f, mk.recoilScale, 0.001f)
+        assertEquals(1.20f, raptor.recoilScale, 0.001f)
+        assertEquals(0.60f, hornet.recoilScale, 0.001f)
+        assertEquals(0.22f, mk.adsZoomAdd, 0.001f)
+        assertEquals(0.80f, raptor.adsZoomAdd, 0.001f)
+        assertEquals(0.28f, hornet.adsZoomAdd, 0.001f)
     }
 }

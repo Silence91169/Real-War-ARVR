@@ -208,6 +208,15 @@ class ArController(
     // Client-side trigger prediction between host snapshots (reset whenever a game_state arrives).
     private var predictedAmmoLeft: Int = -1
     private var predictedReloadEndHostNs: Long = 0L
+    // Press-and-hold FIRE (full-auto weapons only). Main-thread repeat; never across a reload.
+    @Volatile private var triggerHeld: Boolean = false
+    private val triggerRepeat = object : Runnable {
+        override fun run() {
+            if (!triggerHeld) return
+            fire()
+            if (triggerHeld) mainHandler.postDelayed(this, 18L)
+        }
+    }
 
     // Latest shot inputs (set on GL thread). Camera + both timestamps are published as one
     // immutable bundle so the trigger path never mixes pose/frame-time from adjacent frames.
@@ -287,6 +296,8 @@ class ArController(
             if (!synced && !roomIsHost && matchRunning) {
                 matchRunning = false
                 gameSnapshot = null
+                triggerHeld = false
+                mainHandler.removeCallbacks(triggerRepeat)
                 addFeed("HOST CONNECTION LOST — BACK IN LOBBY, RETRYING")
                 mainHandler.post { publishState() }
             }
@@ -551,6 +562,8 @@ class ArController(
         lastGameBroadcastNs = 0L
         predictedAmmoLeft = -1
         predictedReloadEndHostNs = 0L
+        triggerHeld = false
+        mainHandler.removeCallbacks(triggerRepeat)
         lastShotSeq = 0
         poseSeq = 0
         if (!mode.isHost && !mode.nearby && hostAddress.isBlank()) {
@@ -609,6 +622,8 @@ class ArController(
         lastGameBroadcastNs = 0L
         predictedAmmoLeft = -1
         predictedReloadEndHostNs = 0L
+        triggerHeld = false
+        mainHandler.removeCallbacks(triggerRepeat)
         if (r != null) telemetry.logEvent("ar_room_stop")
     }
 
@@ -733,8 +748,8 @@ class ArController(
         val cooldownNs = (self?.fireCooldownMs ?: rules?.fireCooldownMs ?: settings.weapon.cooldownMs) * 1_000_000L
         if (lastLocalFireHostNs != Long.MIN_VALUE && nowHost - lastLocalFireHostNs < cooldownNs) return
         if (matchRunning && snap != null) {
-            if (snap.phase != GamePhase.PLAYING) return
-            if (self != null && !self.alive) return
+            if (snap.phase != GamePhase.PLAYING) { triggerHeld = false; return }
+            if (self != null && !self.alive) { triggerHeld = false; return }
         }
         var clientKnownAmmo = -1
         if (matchRunning && roomIsHost) {
@@ -743,8 +758,8 @@ class ArController(
             if (!e.canFire(pid, nowHost)) {
                 val ps = e.player(pid)
                 if (ps != null && ps.magSize > 0) {
-                    if (ps.reloadEndHostNs != 0L && nowHost < ps.reloadEndHostNs) addFeed("RELOADING…")
-                    else if (ps.ammoLeft <= 0) addFeed("MAG EMPTY — RELOADING")
+                    if (ps.reloadEndHostNs != 0L && nowHost < ps.reloadEndHostNs) { triggerHeld = false; addFeed("RELOADING…") }
+                    else if (ps.ammoLeft <= 0) { triggerHeld = false; addFeed("MAG EMPTY — RELOADING") }
                     publishState()
                 }
                 return
@@ -752,10 +767,12 @@ class ArController(
         }
         if (matchRunning && !roomIsHost && r != null && self != null && self.magSize > 0) {
             if (predictedReloadEndHostNs > nowHost || self.reloadEndHostNs > nowHost) {
+                triggerHeld = false
                 addFeed("RELOADING…"); publishState(); return
             }
             val known = if (predictedAmmoLeft in 0..self.magSize) predictedAmmoLeft else self.ammoLeft
             if (known <= 0) {
+                triggerHeld = false
                 r.broadcastControl("reload")
                 addFeed("MAG EMPTY — RELOADING"); publishState(); return
             }
@@ -820,6 +837,29 @@ class ArController(
     }
 
     /**
+     * Press-and-hold FIRE for full-auto weapons (HORNET-9). One immediate trigger pull, then a
+     * main-thread loop repeats [fire] at the weapon cooldown. Ignored for semi-auto weapons; any
+     * reload start, death, pause or room stop clears the held state (no latched trigger).
+     */
+    fun setTriggerHeld(held: Boolean) {
+        if (!held) {
+            triggerHeld = false
+            mainHandler.removeCallbacks(triggerRepeat)
+            return
+        }
+        if (triggerHeld) return
+        val r = room
+        val snap = gameSnapshot
+        val self = snap?.players?.firstOrNull { it.id == (r?.localId ?: -1) }
+        val spec = if (matchRunning && self != null) Weapons.byIndex(self.weaponId) else settings.weapon
+        if (!spec.autoFire) return
+        if (matchRunning && snap != null && (snap.phase != GamePhase.PLAYING || self?.alive != true)) return
+        triggerHeld = true
+        mainHandler.removeCallbacks(triggerRepeat)
+        mainHandler.post(triggerRepeat)
+    }
+
+    /**
      * Manual reload. Host applies it to its authoritative engine; clients request it via the
      * "reload" control packet. Auto-reload on an empty magazine is handled by GameEngine.tryFire.
      */
@@ -832,6 +872,8 @@ class ArController(
         if (self.magSize <= 0 || self.ammoLeft >= self.magSize) return
         val nowHost = r.localNowHostSynced()
         if (self.reloadEndHostNs > nowHost) return
+        triggerHeld = false
+        mainHandler.removeCallbacks(triggerRepeat)
         if (roomIsHost) {
             if (gameEngine?.reload(pid, nowHost) == true) {
                 pushGameSnapshotFromEngine()
