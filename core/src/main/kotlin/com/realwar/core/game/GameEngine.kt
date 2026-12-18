@@ -15,7 +15,46 @@ data class GameRules(
     val matchDurationMs: Long = 300_000,
     val killsToWin: Int = 25,
     val friendlyFire: Boolean = false,
+    /**
+     * Spare magazines carried at spawn. 0 = unlimited reserve (legacy: every reload refills).
+     * When > 0, reloads draw from a finite reserve and AMMO pickups top it up.
+     */
+    val reserveMags: Int = 0,
+    /** Medkit / ammo pickups placed in the shared arena (host-authoritative). */
+    val pickupsEnabled: Boolean = false,
+    val medkitHeal: Int = 50,
+    /** Magazines granted by one AMMO pickup. */
+    val ammoPickupMags: Int = 2,
+    val pickupRespawnMs: Long = 20_000,
+    /** Horizontal distance (m) from a player's body to a pickup centre that collects it. */
+    val pickupRadiusMeters: Float = 0.9f,
 )
+
+enum class PickupType { MEDKIT, AMMO }
+
+/** A pickup spot in the shared (poster) frame: metres, +X right of poster, +Z out into the room. */
+data class PickupSpot(val id: Int, val type: PickupType, val x: Float, val z: Float)
+
+data class PickupState(
+    val id: Int,
+    val type: PickupType,
+    val x: Float,
+    val z: Float,
+    val active: Boolean,
+    val respawnAtHostNs: Long,
+)
+
+data class PickupEvent(val playerId: Int, val pickupId: Int, val type: PickupType, val amount: Int)
+
+/** Default arena layout: two medkits and two ammo crates spread around a 6 m x 7 m play area. */
+object PickupLayout {
+    fun default(): List<PickupSpot> = listOf(
+        PickupSpot(1, PickupType.MEDKIT, -2.4f, 3.0f),
+        PickupSpot(2, PickupType.AMMO, 2.4f, 3.0f),
+        PickupSpot(3, PickupType.AMMO, -2.0f, 6.5f),
+        PickupSpot(4, PickupType.MEDKIT, 2.0f, 6.5f),
+    )
+}
 
 enum class GameEventType {
     MATCH_STARTED,
@@ -28,6 +67,8 @@ enum class GameEventType {
     MATCH_RESET,
     RELOAD_STARTED,
     RELOADED,
+    PICKUP_MEDKIT,
+    PICKUP_AMMO,
 }
 
 data class GameEvent(
@@ -65,6 +106,14 @@ data class PlayerState(
     val ammoLeft: Int = 0,
     val reloadStartHostNs: Long = 0L,
     val reloadEndHostNs: Long = 0L,
+    /** Spare rounds outside the magazine; -1 = unlimited reserve. */
+    val reserveAmmo: Int = -1,
+    /** Match stats for the end-of-match report. */
+    val damageDealt: Int = 0,
+    val damageTaken: Int = 0,
+    val medkitsUsed: Int = 0,
+    val ammoPacksUsed: Int = 0,
+    val bestStreak: Int = 0,
 ) {
     val score: Int get() = kills * 100 + shotsHit * 10
     val accuracy: Float get() = if (shotsFired <= 0) 0f else shotsHit.toFloat() / shotsFired
@@ -81,6 +130,7 @@ data class GameSnapshot(
     val winnerPlayerId: Int?,
     val rules: GameRules,
     val matchSequence: Int,
+    val pickups: List<PickupState> = emptyList(),
 )
 
 data class HitApplyResult(
@@ -123,6 +173,28 @@ class GameEngine(val rules: GameRules) {
         var ammoLeft: Int = 0
         var reloadStartNs: Long = 0L
         var reloadEndNs: Long = 0L
+        /** -1 = unlimited. */
+        var reserve: Int = -1
+        var damageDealt: Int = 0
+        var damageTaken: Int = 0
+        var medkitsUsed: Int = 0
+        var ammoPacksUsed: Int = 0
+        var streak: Int = 0
+        var bestStreak: Int = 0
+    }
+
+    private class MutablePickup(val spot: PickupSpot) {
+        var active: Boolean = true
+        var respawnAtNs: Long = 0L
+    }
+    private val pickups = LinkedHashMap<Int, MutablePickup>()
+
+    private fun spawnReserve(p: MutablePlayer): Int =
+        if (rules.reserveMags > 0 && p.magSize > 0) p.magSize * rules.reserveMags else -1
+
+    private fun resetStats(p: MutablePlayer) {
+        p.damageDealt = 0; p.damageTaken = 0; p.medkitsUsed = 0; p.ammoPacksUsed = 0
+        p.streak = 0; p.bestStreak = 0
     }
 
     private val players = LinkedHashMap<Int, MutablePlayer>()
@@ -184,6 +256,7 @@ class GameEngine(val rules: GameRules) {
         ).also {
             it.health = rules.health
             it.ammoLeft = if (it.magSize > 0) it.magSize else 0
+            it.reserve = spawnReserve(it)
         }
         return true
     }
@@ -223,8 +296,11 @@ class GameEngine(val rules: GameRules) {
             p.ammoLeft = if (p.magSize > 0) p.magSize else 0
             p.reloadStartNs = 0L
             p.reloadEndNs = 0L
+            p.reserve = spawnReserve(p)
+            resetStats(p)
             p.connected = true
         }
+        for (pk in pickups.values) { pk.active = rules.pickupsEnabled; pk.respawnAtNs = 0L }
         processedHits.clear()
         authorizedShots.clear()
         eventLog.clear()
@@ -250,7 +326,10 @@ class GameEngine(val rules: GameRules) {
             p.shotsFired = 0; p.shotsHit = 0; p.lastShotNs = Long.MIN_VALUE; p.respawnAtNs = 0L
             p.ammoLeft = if (p.magSize > 0) p.magSize else 0
             p.reloadStartNs = 0L; p.reloadEndNs = 0L
+            p.reserve = spawnReserve(p)
+            resetStats(p)
         }
+        for (pk in pickups.values) { pk.active = rules.pickupsEnabled; pk.respawnAtNs = 0L }
         emit(nowNs, GameEventType.MATCH_RESET, 0)
     }
 
@@ -307,6 +386,8 @@ class GameEngine(val rules: GameRules) {
 
     private fun startReload(p: MutablePlayer, nowNs: Long): Boolean {
         if (p.magSize <= 0 || p.reloadEndNs != 0L || p.ammoLeft >= p.magSize) return false
+        // Finite reserve: nothing left to load until an AMMO pickup is collected.
+        if (p.reserve == 0) return false
         val durationNs = p.reloadMs.coerceIn(0L, 60_000L) * 1_000_000L
         val end = nowNs + durationNs
         p.reloadStartNs = nowNs
@@ -322,7 +403,13 @@ class GameEngine(val rules: GameRules) {
 
     private fun completeReloadIfDue(p: MutablePlayer, nowNs: Long) {
         if (p.reloadEndNs != 0L && nowNs >= p.reloadEndNs) {
-            p.ammoLeft = p.magSize
+            if (p.reserve < 0) {
+                p.ammoLeft = p.magSize
+            } else {
+                val take = minOf(p.magSize - p.ammoLeft, p.reserve).coerceAtLeast(0)
+                p.ammoLeft += take
+                p.reserve -= take
+            }
             p.reloadStartNs = 0L
             p.reloadEndNs = 0L
             emit(nowNs, GameEventType.RELOADED, p.id, value = p.ammoLeft)
@@ -377,7 +464,10 @@ class GameEngine(val rules: GameRules) {
 
         val damage = shooter.damagePerHit.coerceAtLeast(0)
         shooter.shotsHit++
+        val dealt = minOf(damage, target.health)
         target.health = (target.health - damage).coerceAtLeast(0)
+        shooter.damageDealt += dealt
+        target.damageTaken += dealt
         var lastSeq = emit(nowNs, GameEventType.HIT_REGISTERED, shooterId, targetId, damage)
 
         var eliminated = false
@@ -386,6 +476,9 @@ class GameEngine(val rules: GameRules) {
             target.alive = false
             target.deaths++
             shooter.kills++
+            shooter.streak++
+            if (shooter.streak > shooter.bestStreak) shooter.bestStreak = shooter.streak
+            target.streak = 0
             target.respawnAtNs = nowNs + rules.respawnDelayMs * 1_000_000L
             lastSeq = emit(nowNs, GameEventType.ELIMINATED, shooterId, targetId, shooter.kills)
         }
@@ -419,6 +512,7 @@ class GameEngine(val rules: GameRules) {
                 p.ammoLeft = if (p.magSize > 0) p.magSize else 0
                 p.reloadStartNs = 0L
                 p.reloadEndNs = 0L
+                p.reserve = spawnReserve(p)
                 emit(nowNs, GameEventType.RESPAWNED, p.id)
             }
         }
@@ -429,6 +523,7 @@ class GameEngine(val rules: GameRules) {
         if (phase != GamePhase.PLAYING) return
         processReloads(nowNs)
         processRespawns(nowNs)
+        processPickupRespawns(nowNs)
         if (nowNs - startNs >= rules.matchDurationMs * 1_000_000L) {
             endMatch(nowNs, forcedWinnerId = null)
         }
@@ -453,6 +548,7 @@ class GameEngine(val rules: GameRules) {
             if (p.reloadStartNs > 0L) p.reloadStartNs += pausedDurationNs
             if (p.reloadEndNs > 0L) p.reloadEndNs += pausedDurationNs
         }
+        for (pk in pickups.values) if (pk.respawnAtNs > 0L) pk.respawnAtNs += pausedDurationNs
         // Keep clock arithmetic consistent even if pausedDurationNs overshoots match end.
         if (nowNs - startNs >= rules.matchDurationMs * 1_000_000L) endMatch(nowNs, null)
     }
@@ -516,7 +612,8 @@ class GameEngine(val rules: GameRules) {
         val teamScores: Map<Int, Int> = if (rules.mode == GameMode.TEAM_DEATHMATCH) {
             (0 until rules.teamCount.coerceAtLeast(2)).associateWith { t -> players.values.filter { it.team == t }.sumOf { it.kills } }
         } else emptyMap()
-        return GameSnapshot(phase, nowNs, elapsedMs, remaining, states, teamScores, winnerTeam, winnerPlayerId, rules, matchSequence)
+        val pk = pickups.values.map { PickupState(it.spot.id, it.spot.type, it.spot.x, it.spot.z, it.active, it.respawnAtNs) }
+        return GameSnapshot(phase, nowNs, elapsedMs, remaining, states, teamScores, winnerTeam, winnerPlayerId, rules, matchSequence, pk)
     }
 
     private fun toState(p: MutablePlayer): PlayerState = PlayerState(
@@ -527,5 +624,94 @@ class GameEngine(val rules: GameRules) {
         weaponId = p.weaponId, damagePerHit = p.damagePerHit, fireCooldownMs = p.fireCooldownMs,
         reloadMs = p.reloadMs, magSize = p.magSize, ammoLeft = p.ammoLeft,
         reloadStartHostNs = p.reloadStartNs, reloadEndHostNs = p.reloadEndNs,
+        reserveAmmo = p.reserve,
+        damageDealt = p.damageDealt, damageTaken = p.damageTaken,
+        medkitsUsed = p.medkitsUsed, ammoPacksUsed = p.ammoPacksUsed, bestStreak = p.bestStreak,
     )
+
+    // ------------------------------------------------------------------ pickups
+
+    /** Replaces the arena's pickup spots (ids must be unique, 1..254). Active only if rules enable pickups. */
+    @Synchronized
+    fun setPickupSpots(spots: List<PickupSpot>) {
+        pickups.clear()
+        for (s in spots) {
+            if (s.id !in 1..254 || !s.x.isFinite() || !s.z.isFinite()) continue
+            pickups[s.id] = MutablePickup(s).also { it.active = rules.pickupsEnabled }
+        }
+    }
+
+    @Synchronized
+    fun pickupStates(): List<PickupState> =
+        pickups.values.map { PickupState(it.spot.id, it.spot.type, it.spot.x, it.spot.z, it.active, it.respawnAtNs) }
+
+    private fun processPickupRespawns(nowNs: Long) {
+        for (pk in pickups.values) {
+            if (!pk.active && pk.respawnAtNs > 0L && nowNs >= pk.respawnAtNs) {
+                pk.active = true
+                pk.respawnAtNs = 0L
+            }
+        }
+    }
+
+    /**
+     * Host-authoritative pickup collection. [x]/[z] are the player's body position in the shared
+     * frame (from the host's own pose history). A player collects an active pickup within
+     * [GameRules.pickupRadiusMeters] only if it helps them: a medkit needs missing health, an
+     * ammo crate needs room in the magazine or reserve. Dead players never collect.
+     */
+    @Synchronized
+    fun tryCollectPickups(playerId: Int, x: Float, z: Float, nowNs: Long): List<PickupEvent> {
+        if (phase != GamePhase.PLAYING || !rules.pickupsEnabled) return emptyList()
+        if (!x.isFinite() || !z.isFinite()) return emptyList()
+        processReloads(nowNs)
+        processRespawns(nowNs)
+        processPickupRespawns(nowNs)
+        val p = players[playerId] ?: return emptyList()
+        if (!p.alive) return emptyList()
+        val r2 = rules.pickupRadiusMeters * rules.pickupRadiusMeters
+        val out = ArrayList<PickupEvent>()
+        for (pk in pickups.values) {
+            if (!pk.active) continue
+            val dx = pk.spot.x - x; val dz = pk.spot.z - z
+            if (dx * dx + dz * dz > r2) continue
+            val amount = when (pk.spot.type) {
+                PickupType.MEDKIT -> {
+                    if (p.health >= rules.health) continue
+                    val before = p.health
+                    p.health = (p.health + rules.medkitHeal.coerceAtLeast(1)).coerceAtMost(rules.health)
+                    p.medkitsUsed++
+                    p.health - before
+                }
+                PickupType.AMMO -> {
+                    if (p.magSize <= 0) continue
+                    val granted = p.magSize * rules.ammoPickupMags.coerceAtLeast(1)
+                    if (p.reserve < 0) {
+                        // Unlimited reserve: an ammo crate is an instant full magazine.
+                        if (p.ammoLeft >= p.magSize && p.reloadEndNs == 0L) continue
+                        p.ammoLeft = p.magSize
+                        p.reloadStartNs = 0L; p.reloadEndNs = 0L
+                    } else {
+                        val cap = p.magSize * (rules.reserveMags + rules.ammoPickupMags).coerceAtLeast(1)
+                        if (p.reserve >= cap && p.ammoLeft >= p.magSize) continue
+                        p.reserve = (p.reserve + granted).coerceAtMost(cap)
+                        // Empty and stalled (no reserve was left): start the reload right away.
+                        if (p.ammoLeft <= 0 && p.reloadEndNs == 0L) startReload(p, nowNs)
+                    }
+                    p.ammoPacksUsed++
+                    granted
+                }
+            }
+            pk.active = false
+            pk.respawnAtNs = nowNs + rules.pickupRespawnMs.coerceAtLeast(0L) * 1_000_000L
+            if (pk.respawnAtNs <= 0L) pk.respawnAtNs = 1L
+            emit(
+                nowNs,
+                if (pk.spot.type == PickupType.MEDKIT) GameEventType.PICKUP_MEDKIT else GameEventType.PICKUP_AMMO,
+                playerId, value = amount, text = "pickup:${pk.spot.id}",
+            )
+            out += PickupEvent(playerId, pk.spot.id, pk.spot.type, amount)
+        }
+        return out
+    }
 }
