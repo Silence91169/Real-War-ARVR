@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.realwar.app.ui.components.RwBackdrop
 import com.realwar.app.ui.screens.ArScreen
+import com.realwar.app.ui.screens.ArSoloScreen
 import com.realwar.app.ui.screens.ChooseModeScreen
 import com.realwar.app.ui.screens.DeviceCheckScreen
 import com.realwar.app.ui.screens.LightHomeShell
@@ -37,6 +38,8 @@ private sealed interface Screen {
     data object ChooseMode : Screen
     data class Ar(val gameMode: String = "TEAM_DEATHMATCH", val preferHost: Boolean = true) : Screen
     data object Solo : Screen
+    /** Classic offline arena fallback when ARCore / camera is unavailable. */
+    data object SoloSim : Screen
     data object NetworkLab : Screen
     data object DeviceCheck : Screen
     data object Manual : Screen
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity() {
 private fun RealWarNav(graph: AppGraph) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     fun goHome() { screen = Screen.Home }
-    BackHandler(enabled = screen != Screen.Home && screen != Screen.Solo && screen != Screen.ChooseMode && screen !is Screen.Ar) { goHome() }
+    BackHandler(enabled = screen != Screen.Home && screen != Screen.Solo && screen != Screen.SoloSim && screen != Screen.ChooseMode && screen !is Screen.Ar) { goHome() }
 
     AnimatedContent(
         targetState = screen,
@@ -107,7 +110,12 @@ private fun RealWarNav(graph: AppGraph) {
                 preferHost = target.preferHost,
                 onExit = { screen = Screen.ChooseMode },
             )
-            Screen.Solo -> SoloGameScreen(graph, onExit = { screen = Screen.Home })
+            Screen.Solo -> ArSoloScreen(
+                graph = graph,
+                onExit = { screen = Screen.Home },
+                onSimFallback = { screen = Screen.SoloSim },
+            )
+            Screen.SoloSim -> SoloGameScreen(graph, onExit = { screen = Screen.Home })
             Screen.NetworkLab -> RwBackdrop { NetworkLabScreen(graph, onBack = { goHome() }) }
             Screen.DeviceCheck -> RwBackdrop { DeviceCheckScreen(graph, onBack = { goHome() }) }
             Screen.Manual -> RwBackdrop { ManualScreen(graph, onBack = { screen = Screen.Home }) }

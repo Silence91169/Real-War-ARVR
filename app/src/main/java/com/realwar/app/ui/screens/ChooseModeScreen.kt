@@ -72,7 +72,7 @@ fun ChooseModeScreen(
             ) {
                 ModeCard(
                     kind = ModeKind.SOLO, title = "SOLO", accent = Rw.Success,
-                    desc = "Offline training vs 3 bots",
+                    desc = "AR drones · real room · wave defense",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { gated(onSolo) },
                 )
