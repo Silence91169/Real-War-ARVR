@@ -1,0 +1,919 @@
+package com.realwar.app.ui.screens
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.google.ar.core.ArCoreApk
+import com.realwar.app.AppGraph
+import com.realwar.app.ar.ArController
+import com.realwar.app.ar.ArGameSnapshot
+import com.realwar.app.ar.ArLinkMode
+import com.realwar.app.ar.ArMarkerKind
+import com.realwar.app.ar.ArPlayerUi
+import com.realwar.app.ar.ArUiState
+import com.realwar.app.ui.components.IconKind
+import com.realwar.app.ui.components.EmberField
+import com.realwar.app.ui.components.EmberSheet
+import com.realwar.app.ui.components.EmberTabs
+import com.realwar.app.ui.components.EmberTopBar
+import com.realwar.app.ui.components.FlatTag
+import com.realwar.app.ui.components.GhostIconButton
+import com.realwar.app.ui.components.Hairline
+import com.realwar.app.ui.components.MinButton
+import com.realwar.app.ui.components.MinButtonKind
+import com.realwar.app.ui.components.RwSheet
+
+import com.realwar.app.data.Weapons
+import com.realwar.app.ui.components.LwButton
+import com.realwar.app.ui.components.LwSquareButton
+import com.realwar.app.ui.components.CornerBrackets
+import com.realwar.app.ui.components.GlassPanel
+import com.realwar.app.ui.components.MicroLabel
+import com.realwar.app.ui.components.PulseDot
+import com.realwar.app.ui.components.WeaponThumb
+import com.realwar.app.ui.gl.WeaponViewmodel3D
+import com.realwar.app.ui.gl.weaponAccent
+import com.realwar.app.ui.gl.weaponModelAsset
+import com.realwar.app.ui.components.MonoBadge
+import com.realwar.app.ui.components.Panel
+import com.realwar.app.ui.components.PrimaryButton
+import com.realwar.app.ui.components.RwBackdrop
+import com.realwar.app.ui.components.RwTopBar
+import com.realwar.app.ui.components.ScanBar
+import com.realwar.app.ui.components.SecondaryButton
+import com.realwar.app.ui.components.TacticalIcon
+import com.realwar.app.ui.components.Tag
+import com.realwar.app.ui.theme.BodyM
+import com.realwar.app.ui.theme.BodyS
+import com.realwar.app.ui.theme.Chakra
+import com.realwar.app.ui.theme.DisplayXL
+import com.realwar.app.ui.theme.DisplayL
+import com.realwar.app.ui.theme.LabelCaps
+import com.realwar.app.ui.theme.LabelS
+import com.realwar.app.ui.theme.MicroTech
+import com.realwar.app.ui.theme.TitleM
+import com.realwar.app.ui.theme.MonoL
+import com.realwar.app.ui.theme.MonoM
+import com.realwar.app.ui.theme.RwCut
+import com.realwar.app.ui.theme.Rw
+import com.realwar.app.ui.theme.RwCutSmall
+import com.realwar.core.game.GamePhase
+import com.realwar.core.net.UdpTransport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.ceil
+
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private fun arNearbyPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_ADVERTISE,
+        Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
+    )
+    Build.VERSION.SDK_INT >= 31 -> arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
+    )
+    else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+}
+
+@Composable
+fun ArScreen(graph: AppGraph, initialGameMode: String = "TEAM_DEATHMATCH", preferHost: Boolean = true, onExit: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    var cameraGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var cameraAsked by remember { mutableStateOf(false) }
+    var gate by remember { mutableStateOf("CHECKING") } // CHECKING, READY, NEEDS_INSTALL, UNSUPPORTED, ERROR
+    var gateMessage by remember { mutableStateOf("") }
+    var recheck by remember { mutableIntStateOf(0) }
+    var lifecycleResumeTick by remember { mutableIntStateOf(0) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAsked = true
+        cameraGranted = granted
+    }
+
+    // Re-check ARCore availability whenever the user returns to the app (e.g. after installing ARCore).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) lifecycleResumeTick++ }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    LaunchedEffect(cameraGranted, recheck, lifecycleResumeTick) {
+        if (!cameraGranted) return@LaunchedEffect
+        // Never tear down / re-check an already-running AR session on ON_RESUME (that would destroy
+        // the live controller, room and match). Re-check only while the gate is not READY.
+        if (gate == "READY") return@LaunchedEffect
+        gate = "CHECKING"
+        val avail = withContext(Dispatchers.IO) {
+            runCatching { ArCoreApk.getInstance().checkAvailability(context) }.getOrElse { ArCoreApk.Availability.UNKNOWN_ERROR }
+        }
+        when {
+            avail == ArCoreApk.Availability.SUPPORTED_INSTALLED -> { gate = "READY"; gateMessage = "" }
+            avail == ArCoreApk.Availability.SUPPORTED_NOT_INSTALLED || avail == ArCoreApk.Availability.SUPPORTED_APK_TOO_OLD -> {
+                val act = activity
+                if (act != null) {
+                    val status = runCatching { ArCoreApk.getInstance().requestInstall(act, true) }.getOrNull()
+                    if (status?.name == "INSTALLED") { gate = "READY"; gateMessage = "" }
+                    else { gate = "NEEDS_INSTALL"; gateMessage = "Google Play Services for AR is required. Install or update it, then return and press Re-check." }
+                } else { gate = "NEEDS_INSTALL"; gateMessage = "Google Play Services for AR is required on this phone." }
+            }
+            avail.isTransient || avail == ArCoreApk.Availability.UNKNOWN_CHECKING -> {
+                gate = "CHECKING"; gateMessage = "Waiting for ARCore availability check…"
+                delay(700); recheck++
+            }
+            else -> {
+                gate = "UNSUPPORTED"
+                gateMessage = "This phone is not ARCore-certified (availability: ${avail.name}). AR matches need ARCore; Solo Training, Network Lab and Device Check still work."
+            }
+        }
+    }
+
+    when {
+        !cameraGranted -> {
+            BackHandler { graph.sound.uiTap(); onExit() }
+            RwBackdrop {
+                Column(Modifier.fillMaxSize()) {
+                    EmberTopBar("AR Match", subtitle = "Camera permission", onBack = { graph.sound.uiTap(); onExit() })
+                    Box(Modifier.fillMaxWidth().weight(1f).displayCutoutPadding().padding(horizontal = 24.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+                        Row(
+                            Modifier.fillMaxWidth(0.9f).clip(RwCut).background(Rw.Panel).border(1.dp, Rw.Line, RwCut).padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Column(Modifier.weight(1.3f)) {
+                                FlatTag("OPTICAL SENSOR REQUIRED", Rw.Signal)
+                                Spacer(Modifier.height(4.dp))
+                                Text("CAMERA ACCESS", style = DisplayL.copy(fontSize = 28.sp), color = Rw.Text)
+                                Spacer(Modifier.height(6.dp))
+                                Text("Real War uses the back camera for ARCore tracking, poster calibration, person-detection veto and depth veto. Frames stay on-device and are never uploaded.", style = BodyS, color = Rw.TextSoft)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Solo Training Sim runs offline without camera or ARCore.", style = BodyS.copy(fontSize = 12.5.sp), color = Rw.Muted)
+                            }
+                            Column(Modifier.weight(0.9f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MinButton(
+                                    if (cameraAsked) "Ask for camera again" else "Grant camera permission",
+                                    { graph.sound.uiTap(); cameraLauncher.launch(Manifest.permission.CAMERA) },
+                                    Modifier.fillMaxWidth(), kind = MinButtonKind.PRIMARY, height = 46.dp, fontSize = 17,
+                                )
+                                if (cameraAsked) {
+                                    MinButton("Open app settings", {
+                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                        context.startActivity(intent)
+                                    }, Modifier.fillMaxWidth(), kind = MinButtonKind.GHOST, height = 42.dp, fontSize = 16)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        gate != "READY" -> {
+            BackHandler { graph.sound.uiTap(); onExit() }
+            RwBackdrop {
+                Column(Modifier.fillMaxSize()) {
+                    EmberTopBar("AR Match", subtitle = "ARCore check", onBack = { graph.sound.uiTap(); onExit() })
+                    Box(Modifier.fillMaxWidth().weight(1f).displayCutoutPadding().padding(horizontal = 24.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+                        Row(
+                            Modifier.fillMaxWidth(0.9f).clip(RwCut).background(Rw.Panel).border(1.dp, Rw.Line, RwCut).padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Column(Modifier.weight(1.3f)) {
+                                FlatTag(
+                                    when (gate) { "CHECKING" -> "Checking"; "NEEDS_INSTALL" -> "ARCore not installed"; "UNSUPPORTED" -> "Tier T3"; else -> "ARCore error" },
+                                    if (gate == "CHECKING") Rw.Amber else Rw.Danger,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    when (gate) {
+                                        "CHECKING" -> "CHECKING ARCORE"
+                                        "NEEDS_INSTALL" -> "INSTALL PLAY SERVICES FOR AR"
+                                        "UNSUPPORTED" -> "THIS PHONE CANNOT SHOOT IN AR"
+                                        else -> "AR SESSION UNAVAILABLE"
+                                    },
+                                    style = DisplayL.copy(fontSize = 25.sp, lineHeight = 27.sp), color = Rw.Text,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(gateMessage.ifBlank { "Checking camera hardware and Google Play Services for AR…" }, style = BodyS, color = Rw.TextSoft)
+                                if (gate == "CHECKING") {
+                                    Spacer(Modifier.height(10.dp))
+                                    Box(Modifier.fillMaxWidth().height(3.dp).background(Rw.LineSoft)) {
+                                        Box(Modifier.fillMaxWidth(0.45f).fillMaxHeight().background(Rw.Signal))
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text("Run Device Check to view full M0 classification and export CSV/JSON.", style = BodyS.copy(fontSize = 12.5.sp), color = Rw.Muted)
+                            }
+                            Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MinButton("Re-check ARCore", {
+                                    graph.sound.uiTap()
+                                    if (gate == "UNSUPPORTED") {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.ar.core"))
+                                        runCatching { context.startActivity(intent) }
+                                    } else recheck++
+                                }, Modifier.fillMaxWidth(), kind = MinButtonKind.PRIMARY, height = 46.dp, fontSize = 18)
+                                MinButton("Back to base", { graph.sound.uiTap(); onExit() }, Modifier.fillMaxWidth(), kind = MinButtonKind.GHOST, height = 42.dp, fontSize = 16)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        else -> {
+            val controller = remember { ArController(context, graph) }
+            val state by controller.state.collectAsState()
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(owner, controller) {
+                val obs = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> controller.resume()
+                        Lifecycle.Event.ON_PAUSE -> controller.pause()
+                        else -> {}
+                    }
+                }
+                owner.lifecycle.addObserver(obs)
+                controller.resume()
+                onDispose {
+                    owner.lifecycle.removeObserver(obs)
+                    controller.destroy()
+                }
+            }
+            ArHud(graph = graph, controller = controller, state = state, initialGameMode = initialGameMode, preferHost = preferHost, onExit = onExit)
+        }
+    }
+}
+
+@Composable
+private fun ArHud(
+    graph: AppGraph,
+    controller: ArController,
+    state: ArUiState,
+    initialGameMode: String,
+    preferHost: Boolean,
+    onExit: () -> Unit,
+) {
+    val context = LocalContext.current
+    var exitConfirm by remember { mutableStateOf(false) }
+    var selectedLink by remember { mutableStateOf(if (preferHost) ArLinkMode.UDP_HOST else ArLinkMode.UDP_CLIENT) }
+    var hostAddress by remember { mutableStateOf(graph.settings.lastHostAddress.ifBlank { "192.168.1.100" }) }
+    var portText by remember { mutableStateOf(graph.settings.hostPort.toString()) }
+    var permNote by remember { mutableStateOf<String?>(null) }
+    var pendingNearby by remember { mutableStateOf<ArLinkMode?>(null) }
+    val gameMode = initialGameMode
+    val isFfa = gameMode == "FREE_FOR_ALL"
+    val nearbyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val m = pendingNearby
+        pendingNearby = null
+        if (m != null) {
+            if (grants.values.all { it }) {
+                permNote = null
+                controller.startRoom(m, hostAddress.trim(), portText.toIntOrNull()?.coerceIn(1024, 65000) ?: 47800)
+            } else permNote = "Nearby Connections needs location + Bluetooth/Nearby Wi-Fi permissions (Android 12+)."
+        }
+    }
+    var matchSeqSeen by remember { mutableStateOf(-1) }
+    var matchPhaseSeen by remember { mutableStateOf<GamePhase?>(null) }
+
+    LaunchedEffect(state.matchRunning, state.game?.phase, state.game?.matchSequence) {
+        val g = state.game ?: return@LaunchedEffect
+        if (g.matchSequence != matchSeqSeen || g.phase != matchPhaseSeen) {
+            if (g.phase == GamePhase.PLAYING && (g.matchSequence != matchSeqSeen || matchPhaseSeen != GamePhase.PLAYING)) graph.sound.matchStart()
+            if (g.phase == GamePhase.ENDED && matchPhaseSeen != GamePhase.ENDED) graph.sound.matchEnd()
+            matchSeqSeen = g.matchSequence
+            matchPhaseSeen = g.phase
+        }
+    }
+    LaunchedEffect(state.matchRunning) {
+        if (!state.matchRunning) { matchPhaseSeen = null; matchSeqSeen = -1 }
+    }
+    BackHandler { if (exitConfirm) { controller.stopRoom(); onExit() } else exitConfirm = true }
+
+    Box(Modifier.fillMaxSize().background(Rw.Ink)) {
+        AndroidView(factory = { controller.glView }, modifier = Modifier.fillMaxSize())
+
+        if (!state.calibrated) {
+            Box(Modifier.fillMaxSize().background(Color(0x66050709)))
+            // Tactical optical scan guide in center
+            Box(Modifier.align(Alignment.Center).offset(y = (-24).dp).width(220.dp).height(112.dp)) {
+                CornerBrackets(Rw.Signal.copy(alpha = 0.85f), size = 18.dp, inset = 0.dp, stroke = 2.dp)
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("POINT AT POSTER A OR B", style = TitleM.copy(fontSize = 15.sp, lineHeight = 17.sp), color = Rw.Text)
+                    Spacer(Modifier.height(2.dp))
+                    FlatTag("FILL ~25% OF FRAME", Rw.Signal)
+                }
+            }
+            val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
+            if (lowLight) {
+                Row(
+                    Modifier.align(Alignment.Center).offset(y = 48.dp)
+                        .clip(RwCutSmall).background(Color(0xEE183F77)).border(1.dp, Rw.Amber, RwCutSmall)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TacticalIcon(IconKind.WARNING, Rw.Amber, size = 16.dp)
+                    Column {
+                        Text("MORE LIGHT NEEDED", style = TitleM.copy(fontSize = 14.sp, lineHeight = 15.sp), color = Rw.Amber)
+                        Text("Move to a brighter area to scan the poster.", style = BodyS.copy(fontSize = 11.5.sp), color = Rw.Text)
+                    }
+                }
+            } else {
+                Text(
+                    if (state.tracking == "TRACKING") "Searching for a feature-rich poster…" else "ARCore tracking: ${state.tracking}" + (state.trackingReason?.let { " (${it.lowercase()})" } ?: ""),
+                    style = BodyS.copy(fontSize = 12.sp), color = Rw.TextSoft, maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).offset(y = 44.dp).background(Color(0xCC0E2B57)).padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        if (state.calibrated && state.game?.phase != GamePhase.ENDED) ArReticle(state, Modifier.fillMaxSize())
+
+        // Damage flash
+        val nowMs = SystemClock.uptimeMillis()
+        val sinceDamage = nowMs - state.damageFlashAtMs
+        if (state.damageFlashAtMs > 0 && sinceDamage in 0..500) {
+            Box(Modifier.fillMaxSize().background(Rw.Pink.copy(alpha = (1f - sinceDamage / 500f) * 0.22f)))
+            Box(Modifier.fillMaxSize().border(6.dp, Rw.Pink.copy(alpha = (1f - sinceDamage / 500f) * 0.8f)))
+        }
+
+        // ---------- Minimal top strip (telemetry stays behind DBG) ----------
+        Column(Modifier.fillMaxWidth().displayCutoutPadding()) {
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).padding(start = 8.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GhostIconButton(IconKind.BACK, { graph.sound.uiTap(); exitConfirm = true }, size = 40.dp, backing = true)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (state.matchRunning) "AR MATCH" else "AR LOBBY", style = DisplayL.copy(fontSize = 22.sp, lineHeight = 23.sp), color = Rw.Text, maxLines = 1)
+                    val statusText = when {
+                        state.phase == "INITIALIZING" -> "STARTING ARCORE…"
+                        state.phase == "ERROR" -> "ARCORE ERROR"
+                        state.matchRunning -> "MATCH LIVE"
+                        state.roomActive -> "ROOM OPEN · ${state.transportLabel.take(24)}"
+                        else -> "CALIBRATION · NO ROOM"
+                    }
+                    Text(statusText, style = MicroTech, color = if (state.phase == "ERROR") Rw.Danger else Rw.Muted, maxLines = 1)
+                }
+                if (state.calibrated) {
+                    Text(
+                        if (state.resyncRequested) "ARMED…" else "RE-SYNC", style = MicroTech, color = Rw.TextSoft,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { graph.sound.uiTap(); controller.requestResync() }.padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
+                }
+                Text(
+                    if (graph.settings.debugOverlay) "DBG ON" else "DBG",
+                    style = MicroTech, color = if (graph.settings.debugOverlay) Rw.Signal else Rw.Muted,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { graph.settings.debugOverlay = !graph.settings.debugOverlay }.padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+            }
+            if (state.phase == "ERROR") {
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(RwSheet).padding(8.dp)) {
+                    Text(state.error ?: "ARCore error", style = BodyS.copy(fontSize = 13.sp), color = Rw.Danger)
+                }
+            }
+            if (graph.settings.debugOverlay) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonoBadge("fps", String.format(Locale.US, "%.0f", state.fps), if (state.fps >= 24f) Rw.Text else Rw.Danger)
+                    MonoBadge("track", if (state.tracking == "TRACKING") "OK" else state.tracking, if (state.tracking == "TRACKING") Rw.Text else Rw.Amber)
+                    MonoBadge("depth", if (!state.depthSupported) "N/A" else if (state.depthAvailable) String.format(Locale.US, "%.1fm", state.depthMeters ?: 0f) else "WAIT", Rw.TextSoft)
+                    MonoBadge("thermal", state.thermalLabel, if (state.cooling) Rw.Amber else Rw.TextSoft)
+                    MonoBadge("det", if (graph.settings.detectorEnabled) "${state.detectorHz}Hz ${state.detectorPersons}p ${state.detectorLatencyMs?.let { String.format(Locale.US, "%.0f", it) } ?: "—"}ms" else "OFF", if (state.detectorError == null) Rw.TextSoft else Rw.Amber)
+                    if (state.clock != null) MonoBadge("rtt", String.format(Locale.US, "%.1fms", state.clock.lastRttMs), Rw.TextSoft)
+                    if (state.calibrated) MonoBadge("anchor", if (state.calibrationAnchor == "poster_far") "B" else "A", Rw.TextSoft)
+                }
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.padding(horizontal = 12.dp)) { DebugPanel(state) }
+            }
+        }
+
+        // ---------- Feed (left edge, plain lines) ----------
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            state.feed.takeLast(2).forEach { line ->
+                Text(
+                    line, style = BodyS.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 15.sp), color = Rw.Text, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x99080A0D)).padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        // ---------- Bottom: match HUD or lobby ----------
+        if (state.matchRunning && state.game != null) {
+            ArMatchHud(graph, controller, state, gameMode, onExit = { exitConfirm = true })
+        } else {
+            ArLobbyHud(
+                graph, controller, state, gameMode, isFfa,
+                selectedLink = selectedLink,
+                onSelectLink = { selectedLink = it; permNote = null },
+                hostAddress = hostAddress, onHostAddress = { hostAddress = it.trim().take(40) },
+                portText = portText, onPortText = { portText = it.filter(Char::isDigit).take(5) },
+                permNote = permNote,
+                onStartUdp = {
+                    val p = portText.toIntOrNull()?.coerceIn(1024, 65000) ?: 47800
+                    graph.settings.lastHostAddress = hostAddress.trim(); graph.settings.hostPort = p
+                    controller.startRoom(selectedLink, hostAddress.trim(), p)
+                },
+                onStartNearby = {
+                    val perms = arNearbyPermissions()
+                    val missing = perms.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                    if (missing.isEmpty()) controller.startRoom(selectedLink, hostAddress.trim(), portText.toIntOrNull() ?: 47800)
+                    else { pendingNearby = selectedLink; nearbyLauncher.launch(missing.toTypedArray()) }
+                },
+                onExit = onExit,
+            )
+        }
+
+        // Respawn banner
+        if (state.matchRunning && state.game?.phase == GamePhase.PLAYING) {
+            val self = state.game?.players?.firstOrNull { it.id == state.localId }
+            if (self != null && !self.alive) {
+                Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(RwSheet).padding(horizontal = 24.dp, vertical = 12.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("SIGNAL LOST", style = DisplayL.copy(fontSize = 28.sp, lineHeight = 29.sp), color = Rw.Danger)
+                        FlatTag("REDEPLOYING — HOLD YOUR POSITION", Rw.Muted)
+                    }
+                }
+            }
+        }
+
+        if (state.matchRunning && state.game?.phase == GamePhase.ENDED) {
+            ArMatchEndOverlay(state.game!!, state, graph, controller, gameMode, onLeave = { controller.stopRoom(); onExit() }, onBackToLobby = { controller.hostCloseMatch() })
+        }
+
+        if (exitConfirm) {
+            EmberSheet(Modifier.width(440.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (state.matchRunning) "LEAVE LIVE MATCH?" else "LEAVE AR SESSION?", style = DisplayL.copy(fontSize = 26.sp, lineHeight = 27.sp), color = Rw.Text)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (state.matchRunning) "Leaving aborts this phone's view of the match. The room closes if you are host. Session logs stay saved."
+                        else "The AR session, camera and any open room will be closed. Logs stay on this phone.",
+                        style = BodyS.copy(fontSize = 13.5.sp), color = Rw.Muted, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MinButton("Stay", { exitConfirm = false }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.GHOST, height = 44.dp, fontSize = 17)
+                        MinButton("Leave", { graph.sound.uiTap(); controller.stopRoom(); onExit() }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.DANGER, height = 44.dp, fontSize = 17)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugPanel(state: ArUiState) {
+    Box(
+        Modifier.fillMaxWidth().clip(RwCutSmall).background(Rw.Ink.copy(alpha = 0.72f)).border(1.dp, Rw.LineSoft, RwCutSmall).padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Column {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("CPU ${state.cpuImage}  ·  INTR ${state.intrinsicsSource}  ·  TIME ${state.timestampSource}", style = LabelCaps, color = Rw.TextSoft, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("DEPTH ${state.depthMode} ${state.depthMeters?.let { String.format(Locale.US, "%.2fm", it) } ?: "—"} c=${state.depthConfidence?.let { String.format(Locale.US, "%.2f", it) } ?: "—"}", style = LabelCaps, color = Rw.Muted, maxLines = 1)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("THERMAL ${state.thermalStatus} ${state.thermalHeadroom?.let { String.format(Locale.US, "h=%.2f", it) } ?: "h=N/A"}  ·  GOV ${state.governorReason}", style = LabelCaps, color = Rw.Muted, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("DET ${state.detectorBackend.take(18)} · age ${state.detectorAgeMs ?: -1}ms  ·  FRAMES ${state.frameCount}", style = LabelCaps, color = Rw.Muted, maxLines = 1)
+            }
+            state.lastVetoSummary?.let { Text("LAST ${it.take(120)}", style = LabelCaps, color = Rw.Amber, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun ArLobbyHud(
+    graph: AppGraph, controller: ArController, state: ArUiState, gameMode: String, isFfa: Boolean,
+    selectedLink: ArLinkMode, onSelectLink: (ArLinkMode) -> Unit,
+    hostAddress: String, onHostAddress: (String) -> Unit, portText: String, onPortText: (String) -> Unit,
+    permNote: String?, onStartUdp: () -> Unit, onStartNearby: () -> Unit, onExit: () -> Unit,
+) {
+    val weapon = graph.settings.weapon
+    Box(Modifier.fillMaxSize()) {
+        if (state.calibrated) {
+            WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
+            Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp)) {
+                ArCircleFire(
+                    enabled = state.phase == "ACTIVE" && state.tracking == "TRACKING" && state.cooldownFraction <= 0f && (!state.roomActive || state.roomSynced),
+                    cooldown = state.cooldownFraction,
+                    size = 64,
+                    onClick = { controller.fire() },
+                )
+            }
+        }
+        // Tactical lobby sheet, bottom-left
+        Column(
+            Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 14.dp, bottom = 10.dp).width(478.dp)
+                .clip(RwCut).background(RwSheet).border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (!state.roomActive) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlatTag(if (isFfa) "FREE FOR ALL  ·  HOST OR JOIN" else "TEAMS  ·  HOST OR JOIN", Rw.TextSoft)
+                    Spacer(Modifier.weight(1f))
+                    FlatTag(if (state.calibrated) "Poster ready" else "Scan poster first", if (state.calibrated) Rw.TextSoft else Rw.Signal)
+                }
+                Spacer(Modifier.height(2.dp))
+                val modes = listOf(ArLinkMode.UDP_HOST, ArLinkMode.UDP_CLIENT, ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT)
+                EmberTabs(modes.map { it.title }, modes.indexOf(selectedLink), { onSelectLink(modes[it]) }, scrollable = true)
+                Spacer(Modifier.height(4.dp))
+                when (selectedLink) {
+                    ArLinkMode.UDP_HOST -> {
+                        val ips = remember { UdpTransport.localIpv4Addresses() }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "IPv4 ${ips.joinToString("  ·  ").ifEmpty { "no LAN IPv4 — enable Wi-Fi/hotspot" }}",
+                                    style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                    color = if (ips.isEmpty()) Rw.Amber else Rw.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                FlatTag("UDP port ${portText.ifBlank { "47800" }}", Rw.Muted)
+                            }
+                            EmberField(portText, onPortText, Modifier.width(58.dp), textSize = 13)
+                            Spacer(Modifier.width(8.dp))
+                            MinButton("Open Room", { graph.sound.uiTap(); onStartUdp() }, Modifier.width(138.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                        }
+                    }
+                    ArLinkMode.UDP_CLIENT -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "host ip", textSize = 13)
+                            Spacer(Modifier.width(6.dp))
+                            EmberField(portText, onPortText, Modifier.width(54.dp), textSize = 13)
+                            Spacer(Modifier.width(8.dp))
+                            MinButton("Join Room", { graph.sound.uiTap(); onStartUdp() }, Modifier.width(132.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                        }
+                    }
+                    ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (selectedLink == ArLinkMode.NEARBY_HOST) "Advertise a Nearby room. Friends tap Nearby Join." else "Join the first Nearby host on this network.",
+                                style = BodyS.copy(fontSize = 13.sp), color = Rw.Muted, modifier = Modifier.weight(1f), maxLines = 2,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            MinButton(if (selectedLink == ArLinkMode.NEARBY_HOST) "Advertise" else "Join Nearby", { graph.sound.uiTap(); onStartNearby() }, Modifier.width(130.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                        }
+                    }
+                    else -> {}
+                }
+                permNote?.let { Text(it, style = BodyS.copy(fontSize = 12.sp), color = Rw.Amber, maxLines = 1) }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (state.roomSynced) Rw.Success else Rw.Amber))
+                    Spacer(Modifier.width(6.dp))
+                    FlatTag(if (state.roomSynced) "LINKED" else "LINKING…", if (state.roomSynced) Rw.Success else Rw.Amber)
+                    Spacer(Modifier.width(8.dp))
+                    Text(state.transportLabel, style = MicroTech, color = Rw.Muted, maxLines = 1, modifier = Modifier.weight(1f))
+                    state.clock?.let { FlatTag(String.format(Locale.US, "RTT %.1fms", it.lastRttMs), Rw.Muted) }
+                    Spacer(Modifier.width(8.dp))
+                    FlatTag(if (state.isHost) "HOST #${state.localId}" else "CLIENT #${state.localId}", Rw.TextSoft)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        state.roomPlayers.forEach { p ->
+                            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo))
+                                Spacer(Modifier.width(5.dp))
+                                Text("${p.name} #${p.id}" + (if (p.isSelf) " (YOU)" else ""), style = MonoM.copy(fontSize = 11.5.sp), color = Rw.Text, modifier = Modifier.width(124.dp), maxLines = 1)
+                                Text(if (isFfa) "SOLO" else if (p.team == 0) "ALPHA" else "BRAVO", style = MicroTech, color = if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo, modifier = Modifier.width(44.dp))
+                                FlatTag(if (p.linked) "LINKED" else "SCAN POSTER", if (p.linked) Rw.TextSoft else Rw.Signal)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    if (state.isHost) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            val ready = state.linkedPeers >= 1
+                            MinButton(
+                                if (ready) (if (isFfa) "Start FFA" else "Start Teams") else "Waiting…",
+                                { graph.sound.uiTap(); controller.hostStartMatch(gameMode) },
+                                Modifier.width(170.dp), kind = MinButtonKind.PRIMARY, enabled = ready, height = 42.dp, fontSize = 18,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            MinButton("Close Room", { graph.sound.uiTap(); controller.stopRoom() }, Modifier.width(170.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.End) {
+                            FlatTag("WAITING FOR HOST", Rw.Muted)
+                            Spacer(Modifier.height(4.dp))
+                            MinButton("Leave Room", { graph.sound.uiTap(); controller.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArCircleFire(enabled: Boolean, cooldown: Float, size: Int = 76, onClick: () -> Unit) {
+    val ready = enabled && cooldown <= 0f
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(if (ready) Rw.Signal else Rw.PanelHigh)
+            .border(2.dp, if (ready) Color(0xFFFF9B63) else Rw.Line, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (cooldown > 0f) {
+                drawArc(
+                    Rw.Text.copy(alpha = 0.75f), -90f, 360f * cooldown.coerceIn(0f, 1f), false,
+                    topLeft = Offset(4.dp.toPx(), 4.dp.toPx()), size = Size(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx()),
+                    style = Stroke(3.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+        Text("FIRE", style = DisplayL.copy(fontSize = 17.sp, lineHeight = 19.sp), color = if (ready) Rw.OnAccent else if (enabled) Rw.Text else Rw.Muted)
+    }
+}
+
+@Composable
+private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state: ArUiState, gameMode: String, onExit: () -> Unit) {
+    val g = state.game ?: return
+    val weapon = Weapons.all.firstOrNull { it.name == graph.settings.weapon.name } ?: graph.settings.weapon
+    val self = g.players.firstOrNull { it.id == state.localId }
+    val isFfa = g.rules.mode == "FREE_FOR_ALL"
+    val cooldown = state.cooldownFraction
+    val canFire = g.phase == GamePhase.PLAYING && self?.alive == true && state.tracking == "TRACKING" && state.calibrated &&
+        state.roomSynced && cooldown <= 0f && state.phase == "ACTIVE"
+
+    // Tactical scoreboard top-centre
+    Row(
+        Modifier.align(Alignment.TopCenter).displayCutoutPadding().padding(top = 6.dp)
+            .clip(RwCutSmall).background(RwSheet).border(1.dp, Rw.Line, RwCutSmall).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isFfa) {
+            Text(formatClockMs(g.remainingMs), style = MonoL.copy(fontSize = 22.sp, lineHeight = 23.sp), color = if (g.remainingMs < 30_000) Rw.Danger else Rw.Text)
+            Spacer(Modifier.width(10.dp))
+            FlatTag("FIRST TO ${g.rules.killsToWin}", Rw.Muted)
+        } else {
+            FlatTag("ALPHA", Rw.Muted)
+            Spacer(Modifier.width(6.dp))
+            Text("${g.teamScores[0] ?: 0}", style = DisplayL.copy(fontSize = 24.sp, lineHeight = 25.sp), color = Rw.Text)
+            Spacer(Modifier.width(14.dp))
+            Text(formatClockMs(g.remainingMs), style = MonoL.copy(fontSize = 22.sp, lineHeight = 23.sp), color = if (g.remainingMs < 30_000) Rw.Danger else Rw.Text)
+            Spacer(Modifier.width(14.dp))
+            Text("${g.teamScores[1] ?: 0}", style = DisplayL.copy(fontSize = 24.sp, lineHeight = 25.sp), color = Rw.Text)
+            Spacer(Modifier.width(6.dp))
+            FlatTag("BRAVO", Rw.Muted)
+        }
+    }
+
+    // Left health rail
+    val hp = self?.health ?: 0
+    val hpColor = when { hp > 55 -> Rw.Success; hp > 30 -> Rw.Amber; else -> Rw.Danger }
+    Column(Modifier.align(Alignment.CenterStart).displayCutoutPadding().padding(start = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("$hp", style = MonoL.copy(fontSize = 22.sp, lineHeight = 24.sp), color = hpColor)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.width(8.dp).height(88.dp).background(Rw.LineSoft).border(1.dp, Rw.Line)) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight((hp / 100f).coerceIn(0f, 1f)).background(hpColor))
+        }
+        Spacer(Modifier.height(4.dp))
+        FlatTag("K ${self?.kills ?: 0} · D ${self?.deaths ?: 0}", Rw.Muted)
+    }
+
+    // Live 3D viewmodel + FIRE
+    var arRecoil by remember { mutableIntStateOf(0) }
+    var arLastFire by remember { mutableLongStateOf(0L) }
+    if (state.firePulseAtMs != arLastFire) {
+        arLastFire = state.firePulseAtMs
+        if (state.firePulseAtMs > 0L) arRecoil++
+    }
+    if (self?.alive == true && g.phase != GamePhase.ENDED) {
+        WeaponViewmodel3D(
+            assetPath = weaponModelAsset(weapon.id),
+            recoilSignal = arRecoil,
+            aiming = false,
+            modifier = Modifier.align(Alignment.BottomCenter).displayCutoutPadding().fillMaxWidth(0.42f).height(176.dp).offset(y = 6.dp),
+            fov = 40.0,
+        )
+    }
+    Column(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ArCircleFire(enabled = canFire, cooldown = cooldown, size = 74, onClick = { controller.fire() })
+        Spacer(Modifier.height(3.dp))
+        FlatTag(if (self?.alive != true) "DOWN" else weapon.name, Rw.Muted)
+    }
+    Column(Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 16.dp, bottom = 12.dp)) {
+        state.feed.takeLast(2).forEach { line -> Text(line, style = BodyS.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 15.sp), color = Rw.Text, maxLines = 1) }
+        val lockReasons = listOfNotNull(
+            if (!state.calibrated) "poster" else null,
+            if (state.tracking != "TRACKING") "tracking" else null,
+            if (!state.roomSynced) "clock sync" else null,
+            if (g.phase != GamePhase.PLAYING) "awaiting start" else null,
+        )
+        FlatTag(if (lockReasons.isEmpty()) "AIM AT TARGET  ·  TAP FIRE" else "FIRE LOCKED: ${lockReasons.joinToString(" · ")}", if (lockReasons.isEmpty()) Rw.Muted else Rw.Signal)
+    }
+    state.marker?.let { m ->
+        val col = when (m.kind) {
+            com.realwar.app.ar.ArMarkerKind.KILL -> Rw.Signal
+            com.realwar.app.ar.ArMarkerKind.HIT -> Rw.Text
+            com.realwar.app.ar.ArMarkerKind.BLOCKED -> Rw.Danger
+        }
+        Text(m.text, style = DisplayL.copy(fontSize = 20.sp, lineHeight = 21.sp), color = col, modifier = Modifier.align(Alignment.Center).padding(top = 88.dp))
+    }
+}
+
+@Composable
+private fun ArMatchEndOverlay(g: ArGameSnapshot, state: ArUiState, graph: AppGraph, controller: ArController, gameMode: String, onLeave: () -> Unit, onBackToLobby: () -> Unit) {
+    val self = g.players.firstOrNull { it.id == state.localId }
+    val selfTeam = self?.team ?: 0
+    val isFfa = g.rules.mode == "FREE_FOR_ALL"
+    val won = if (isFfa) g.winnerPlayerId == state.localId else g.winnerTeam == selfTeam
+    val draw = g.winnerTeam == null && g.winnerPlayerId == null
+    EmberSheet(Modifier.fillMaxWidth(0.82f).height(238.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.width(32.dp).height(3.dp).background(if (won) Rw.Success else if (draw) Rw.Amber else Rw.Danger))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (draw) "DRAW" else if (won) "VICTORY" else "DEFEATED",
+                    style = DisplayL.copy(fontSize = 36.sp, lineHeight = 37.sp),
+                    color = if (won) Rw.Success else if (draw) Rw.Amber else Rw.Danger,
+                )
+                Spacer(Modifier.height(6.dp))
+                FlatTag(
+                    if (isFfa) "FREE FOR ALL  ·  ${formatClockMs(g.elapsedMs)}" else "ALPHA ${g.teamScores[0] ?: 0} — ${g.teamScores[1] ?: 0} BRAVO  ·  ${formatClockMs(g.elapsedMs)}",
+                    Rw.Muted,
+                )
+                Spacer(Modifier.weight(1f))
+                if (state.isHost) {
+                    Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MinButton("Rematch", { graph.sound.uiTap(); controller.hostStartMatch(gameMode) }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.PRIMARY, height = 44.dp, fontSize = 20)
+                        MinButton("Lobby", { graph.sound.uiTap(); onBackToLobby() }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.GHOST, height = 44.dp, fontSize = 18)
+                    }
+                } else {
+                    FlatTag("WAITING FOR HOST TO REMATCH", Rw.Muted)
+                    Spacer(Modifier.height(6.dp))
+                    MinButton("Leave Match", { graph.sound.uiTap(); onLeave() }, Modifier.fillMaxWidth(), kind = MinButtonKind.DANGER, height = 40.dp, fontSize = 18)
+                }
+            }
+            Spacer(Modifier.width(20.dp))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Rw.LineSoft))
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.width(230.dp).fillMaxHeight()) {
+                FlatTag("STANDINGS", Rw.Muted)
+                Spacer(Modifier.height(5.dp))
+                g.players
+                    .sortedWith(if (isFfa) compareByDescending<ArPlayerUi> { it.kills } else compareBy<ArPlayerUi> { it.team }.thenByDescending { it.kills })
+                    .take(6).forEachIndexed { i, p ->
+                        if (i > 0) Hairline(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("#${i + 1}", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = if (i == 0) Rw.Signal else Rw.Muted, modifier = Modifier.width(24.dp))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo))
+                            Spacer(Modifier.width(6.dp))
+                            Text(p.name + if (p.id == state.localId) " (YOU)" else "", style = BodyS.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 14.sp), color = Rw.Text, modifier = Modifier.weight(1f), maxLines = 1)
+                            Text("${p.kills} K · ${p.deaths} D", style = MonoM.copy(fontSize = 11.sp), color = Rw.Muted)
+                        }
+                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArReticle(state: ArUiState, modifier: Modifier = Modifier) {
+    val marker = state.marker
+    val now = SystemClock.uptimeMillis()
+    Canvas(modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val col = Color.White.copy(alpha = 0.92f)
+        val gap = 10.dp.toPx(); val len = 10.dp.toPx(); val sw = 1.8.dp.toPx()
+        for (pass in 0..1) {
+            val cc = if (pass == 0) Rw.Black.copy(alpha = 0.55f) else col
+            val w = if (pass == 0) sw + 2.dp.toPx() else sw
+            drawLine(cc, Offset(c.x - gap - len, c.y), Offset(c.x - gap, c.y), w, StrokeCap.Round)
+            drawLine(cc, Offset(c.x + gap, c.y), Offset(c.x + gap + len, c.y), w, StrokeCap.Round)
+            drawLine(cc, Offset(c.x, c.y - gap - len), Offset(c.x, c.y - gap), w, StrokeCap.Round)
+            drawLine(cc, Offset(c.x, c.y + gap), Offset(c.x, c.y + gap + len), w, StrokeCap.Round)
+        }
+        drawCircle(col, 1.8.dp.toPx(), c)
+        val sinceShot = now - state.firePulseAtMs
+        if (sinceShot in 0..130) {
+            val a = 1f - sinceShot / 130f
+            drawLine(Rw.Signal.copy(alpha = 0.75f * a), Offset(size.width * 0.5f + 30.dp.toPx(), size.height), c, 3.dp.toPx() * a + 1f)
+        }
+        if (marker != null) {
+            val age = now - marker.atMs
+            if (age in 0..1100) {
+                val p = age / 1100f
+                val a = (1f - p * p).coerceIn(0f, 1f)
+                val mc = when (marker.kind) {
+                    com.realwar.app.ar.ArMarkerKind.KILL -> Rw.Orange
+                    com.realwar.app.ar.ArMarkerKind.HIT -> Color.White
+                    com.realwar.app.ar.ArMarkerKind.BLOCKED -> Rw.Amber
+                }
+                if (marker.kind == com.realwar.app.ar.ArMarkerKind.BLOCKED) {
+                    val r = 22.dp.toPx()
+                    drawLine(mc.copy(alpha = a), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), 3.5.dp.toPx())
+                    drawLine(mc.copy(alpha = a), Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), 3.5.dp.toPx())
+                } else {
+                    val inner = 9.dp.toPx() + p * 4.dp.toPx(); val outer = 22.dp.toPx() + p * 7.dp.toPx()
+                    for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                        drawLine(mc.copy(alpha = a), Offset(c.x + sx * inner, c.y + sy * inner), Offset(c.x + sx * outer, c.y + sy * outer), (if (marker.kind == com.realwar.app.ar.ArMarkerKind.KILL) 4.dp else 3.dp).toPx())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArMonoField(value: String, width: androidx.compose.ui.unit.Dp, onChange: (String) -> Unit) {
+    Box(Modifier.width(width).clip(RwCutSmall).background(Rw.Ink2).border(1.dp, Rw.Line, RwCutSmall).padding(horizontal = 7.dp, vertical = 8.dp)) {
+        BasicTextField(value, onChange, singleLine = true, textStyle = MonoM.copy(color = Rw.Text, fontSize = 13.sp), cursorBrush = SolidColor(Rw.Cyan), modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private fun LabelLSmall() = LabelCaps
+
+private fun formatClockMs(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
+}

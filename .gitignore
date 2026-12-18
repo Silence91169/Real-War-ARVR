@@ -1,0 +1,42 @@
+# ---- Build outputs ----
+.gradle/
+.kotlin/
+**/build/
+build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ---- Signing secrets: NEVER commit ----
+keystore/
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# ---- Local models / checkpoints (used copy is app/src/main/assets/models/yolo26n.tflite) ----
+/tools/.venv/
+/tools/venv/
+/runs/
+/dataset/
+/yolo26n.pt
+/yolo26n.onnx
+/yolo26n.tflite
+
+# ---- Reverse-engineering workspace: third-party APKs/assets, venvs, 2.4 GB ----
+# Kept local only (proprietary reference material). Our findings live in docs/.
+/reverse-engineering/
+
+# ---- Local capture with the owner's live camera view (private) ----
+/docs/screens/ar_lobby_real_phone.png
+/docs/screens/arvr_v4_verify_ar_lobby_live_camera.png
+/docs/screens/lw_*.png
+
+# ---- IDE / OS / logs ----
+.idea/
+*.iml
+.DS_Store
+*.log

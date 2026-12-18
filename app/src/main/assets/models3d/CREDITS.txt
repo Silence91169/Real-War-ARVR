@@ -1,0 +1,4 @@
+3D weapon models in this folder are derived from the Kenney "Blaster Kit" (CC0 1.0 Public Domain).
+Source: https://kenney.nl/assets/blaster-kit (downloaded 2026-12-18, v2.1).
+Modifications for Real War: recoloured palettes (palette remap), PBR metal/rough factors, added emissive mask texture.
+The environment lighting map in assets/env/studio_ibl.ktx was generated procedurally for this project (cmgen from an original HDRI), no third-party licence.
