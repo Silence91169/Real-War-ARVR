@@ -132,16 +132,16 @@ def load_glb(path):
 
 
 # ----------------------------------------------------------------------------------------------
-# studio env + lights (view frame: x right, y up, z toward viewer) — Ember Carbon mood
+# studio env + lights (view frame: x right, y up, z toward viewer) — neutral daylight studio (realistic finishes)
 # ----------------------------------------------------------------------------------------------
 
 SOFTBOXES = [
     (np.array([0.0, 1.0, 0.28]), 0.42, np.array([1.00, 0.95, 0.88]), 0.72),    # overhead strip
-    (np.array([-0.52, 0.46, 0.72]), 0.30, np.array([1.00, 0.94, 0.86]), 1.25),  # warm key front-left
-    (np.array([0.76, 0.20, -0.62]), 0.34, np.array([1.00, 0.42, 0.12]), 1.55),  # ember rim back-right
-    (np.array([0.86, 0.02, 0.50]), 0.24, np.array([1.00, 0.60, 0.34]), 0.36),   # warm strip right
+    (np.array([-0.52, 0.46, 0.72]), 0.30, np.array([1,1,1]), 1.6),  # warm key front-left
+    (np.array([0.76, 0.20, -0.62]), 0.34, np.array([0.95, 0.97, 1.0]), 0.9),  # ember rim back-right
+    (np.array([0.86, 0.02, 0.50]), 0.24, np.array([1,1,1]), 0.36),   # warm strip right
     (np.array([-0.72, -0.22, 0.66]), 0.50, np.array([0.55, 0.68, 0.90]), 0.24), # cool fill low-left
-    (np.array([-0.45, 0.08, -0.89]), 0.30, np.array([1.00, 0.38, 0.14]), 0.42), # ember kicker back-left
+    (np.array([-0.45, 0.08, -0.89]), 0.30, np.array([0.9,0.95,1.0]), 0.42), # ember kicker back-left
     (np.array([0.10, -0.95, 0.25]), 0.60, np.array([0.40, 0.30, 0.24]), 0.16),  # floor bounce
 ]
 SOFTBOXES = [(d / np.linalg.norm(d), s, c, i) for d, s, c, i in SOFTBOXES]

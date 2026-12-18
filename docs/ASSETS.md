@@ -4,6 +4,11 @@ Last updated: 2026-12-19 (ARVR/asset-forge pass: procedural PBR weapon + drone u
 
 ## 1. Summary
 
+- **2026-12-19 realistic-finish pass:** `build_models.py` now exports the three weapons with
+  `materials_realistic()` (black anodised aluminium, matte polymer, parkerised/worn steel, FDE
+  cerakote accents, no glowing strips). Geometry is unchanged; the drone keeps the stylised set.
+  Set `RW_GUN_STYLE=stylised` to rebuild the old look. Preview renderer lights are neutral now.
+
 - **All four GLBs are original procedural works** built for Real War (Kotlin + Jetpack Compose + Google Filament 1.71.5
   `gltfio`). **No third-party assets were downloaded in this pass**; no Unity/Unreal/FBX/prefab assets are used, and the
   temp `asset_sources/` folder is not needed.

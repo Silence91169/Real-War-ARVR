@@ -69,6 +69,46 @@ def materials():
     return M
 
 
+def materials_realistic():
+    """Real-world tactical firearm finishes for the weapons (drone keeps the stylised set).
+
+    Same material slot names as materials() so the geometry builders are unchanged; only the
+    finish changes: black hard-anodised aluminium, matte black polymer, parkerised steel, worn
+    bare steel at contact edges, flat-dark-earth (FDE) cerakote furniture instead of glowing
+    orange trim, and no emissive "energy" strips. Optics get dark coated glass and a small red
+    reflex dot only.
+    """
+    M = materials()
+
+    def add(name, hexcol, metallic, rough, tex=True, **kw):
+        d = dict(baseColorFactor=srgb(hexcol), metallic=metallic, roughness=rough)
+        if tex:
+            d['baseColorTexture'] = 'detail_base'
+            d['metalRoughTexture'] = 'detail_mr'
+        d.update(kw)
+        M[name] = d
+
+    add('graphite', '#262729', 0.04, 0.66)                     # matte black polymer (receiver/furniture)
+    add('anodized', '#2b2d31', 0.70, 0.44)                     # type-III black hard-anodised aluminium
+    add('anodized_dark', '#1d1e21', 0.65, 0.48)                # recessed black anodising
+    add('steel', '#6f6e6b', 1.00, 0.42)                        # worn bare steel (bolt, pins, edges)
+    add('steel_dark', '#3a3b3e', 0.95, 0.46)                   # parkerised barrel steel
+    add('rubber', '#141516', 0.00, 0.90)                       # grip / butt pad rubber
+    add('bone', '#75664c', 0.06, 0.62)                         # FDE polymer panels
+    add('carbon', '#3a3b3d', 0.10, 0.55)                       # matte composite (no carbon weave sheen)
+    add('ember_anodized', '#7d6c50', 0.10, 0.60)               # FDE cerakote furniture accents
+    add('ember_deep', '#6e604a', 0.12, 0.58)                   # darker FDE
+    add('ember_glow', '#2f3034', 0.55, 0.46, tex=False)        # former glow strips -> dark machined inserts
+    add('ember_glow_soft', '#2f3034', 0.55, 0.46, tex=False)
+    add('lens', '#0b1416', 0.00, 0.05, tex=False,
+        emissiveFactor=[0.02, 0.035, 0.03], emissiveStrength=0.4)    # green/blue anti-reflective coating
+    return M
+
+
+# Which builders use the realistic firearm finish (the AR drone stays stylised: it is an enemy robot).
+REALISTIC_KEYS = {'mk17', 'raptor', 'hornet'}
+
+
 # ----------------------------------------------------------------------------------------------
 # shared gun greebles
 # ----------------------------------------------------------------------------------------------
@@ -931,7 +971,9 @@ def main():
     ap.add_argument('--only', default=None)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    mats = materials()
+    ap_style = os.environ.get('RW_GUN_STYLE', 'realistic')
+    mats_stylised = materials()
+    mats_real = materials_realistic() if ap_style == 'realistic' else mats_stylised
     tex = textures()
     for key, (fname, fn) in BUILDERS.items():
         if args.only and args.only != key:
@@ -940,6 +982,7 @@ def main():
         mn, mx = m.bounds()
         stats, tv, tt = m.stats()
         out = os.path.join(args.out, fname)
+        mats = mats_real if key in REALISTIC_KEYS else mats_stylised
         size = m.export_glb(out, mats, tex)
         print(f'{fname}: {size} bytes, {size/1024:.0f} KB | verts={tv} tris={tt} | bbox min={mn.round(3)} max={mx.round(3)} '
               f'half={((mx-mn)/2).round(3)} | nodes={stats}')

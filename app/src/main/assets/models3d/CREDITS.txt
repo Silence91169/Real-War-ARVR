@@ -19,3 +19,8 @@ Embedded textures (generated procedurally at build time, original):
 
 The environment lighting map in assets/env/studio_ibl.ktx was generated procedurally for this project (cmgen from an
 original HDRI), no third-party licence. Full inventory, hashes and validation: docs/ASSETS.md.
+
+2026-12-19 realistic-finish pass: the three weapon GLBs were rebuilt from the same original
+procedural geometry with real-world tactical finishes (black hard-anodised aluminium, matte
+black polymer, parkerised and worn steel, flat-dark-earth cerakote accents, no emissive
+"energy" strips). Still 100% original; no third-party meshes or textures.
