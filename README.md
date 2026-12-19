@@ -15,8 +15,11 @@ Source of truth: [`docs/LIGHTS_WAR_AR_SPEC.md`](docs/LIGHTS_WAR_AR_SPEC.md) (cop
 - **Shots can't pass through bodies:** a dead player (still standing in the room, out of the game) or a teammate now blocks the shot, so a live player behind them is never damaged. B shooting dead A never touches C.
 - **Medkits and ammo crates in the room:** the host places 2 medkits (+50 HP) and 2 ammo crates (+2 spare magazines) around the play area in front of the ALPHA poster. Walk within ~0.9 m to grab one; they respawn after 20 s. A compass on the HUD points to the nearest one you need.
 - **Spare ammo:** you spawn with 3 spare magazines; the HUD shows `magazine / spare`. Run dry and you need an ammo crate.
-- **Room codes:** the host sees a short code like `30AG-0B4`; friends type the code (or the IP) to join. Up to 8 players on the same Wi-Fi or hotspot.
+- **Room codes:** the host sees a 6-digit code; friends type it (older letter codes and IPs still work). Up to 8 players on the same Wi-Fi or hotspot.
 - **Match report:** K/D, accuracy, damage dealt and taken, best streak, medkits and ammo packs, plus full 8-player standings.
+- **Simple lobby:** just HOST GAME and JOIN GAME (Wi-Fi by default, with a "No Wi-Fi?" link for direct phone-to-phone mode). Room codes are 6 digits, e.g. `018 068` (last two parts of the host's Wi-Fi address; the joiner's phone fills in the rest).
+- **How to play guide:** shown the first time you open Choose Mode, and from HELP in the AR lobby. It walks through printing Poster A (A3, or A4 with "fit to page"), mounting it, scanning, hosting/joining and playing. Poster B is optional.
+- **Home-room arena:** medkits and ammo crates now sit within about 1.3 m sideways and 3.4 m out from Poster A.
 - **Tap to join:** a host on the same Wi-Fi or hotspot broadcasts its room; friends on the UDP Join tab see `NAME 3/8` buttons and tap one. No typing. If the router blocks broadcasts, the room code still works.
 - **15-gun armory:** pistols, a revolver, SMGs, rifles, a bullpup, shotguns, a DMR, a sniper and an LMG, each with its own damage, fire rate, magazine, reload and effective range (original names and models).
 - **Damage falloff and headshots:** full damage inside a gun's range, dropping to half at twice the range; hits on the top 28 cm of the body capsule do 1.5x damage.

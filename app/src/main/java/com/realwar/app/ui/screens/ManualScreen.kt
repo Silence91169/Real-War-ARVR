@@ -81,11 +81,11 @@ fun ManualScreen(graph: AppGraph, onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Panel(Modifier.fillMaxWidth()) {
                 Column {
-                    ManualBullet("PRINT", "Print both posters on A3 (297 × 420 mm), 100% scale, no fit-to-page. Files are bundled in the app.")
-                    ManualBullet("MOUNT A", "Mount Poster A (ALPHA, cyan) flat on a wall at eye level. This is the shared-frame origin.")
-                    ManualBullet("MOUNT B", "Mount Poster B (BRAVO, orange) 8 m behind the starting point, facing the same way. It is the re-sync anchor.")
-                    ManualBullet("SCAN", "Every phone scans a poster at match start. While looking at a tracked poster, press RE-SYNC to cancel drift instantly.")
-                    ManualBullet("LIGHT", "Avoid glare and heavy shadows. Keep the full poster visible; don't replace it with a QR code or logo (poor feature tracking).")
+                    ManualBullet("PRINT", "Print Poster A. A3 paper: 100% / actual size. A4 paper: \"fit to page\", then choose A4 in How to play. All phones must use the same paper setting.")
+                    ManualBullet("MOUNT A", "Tape Poster A flat on a wall at eye level in a bright room, with about 3 m x 4 m of open floor in front. Medkits and ammo crates appear on that floor.")
+                    ManualBullet("POSTER B", "Optional, for big halls only: mount Poster B 8 m behind Poster A, facing the same way. At home, skip it.")
+                    ManualBullet("SCAN", "Every phone scans Poster A until it says POSTER READY. If aim drifts, look at the poster and tap RE-SYNC.")
+                    ManualBullet("LIGHT", "Avoid glare and heavy shadows. Keep the whole poster visible.")
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SharePdfButton("Share poster A", "print/poster_main_A3.pdf", "RealWar_Poster_A_ALPHA_A3.pdf", Modifier.weight(1f)) { path, name ->

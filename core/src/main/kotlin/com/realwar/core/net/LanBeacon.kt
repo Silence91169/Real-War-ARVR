@@ -26,7 +26,7 @@ data class LanRoom(
     val phase: String,
     val lastSeenMs: Long,
 ) {
-    val roomCode: String? get() = RoomCode.encode(address)
+    val roomCode: String? get() = RoomCode.encodeNumeric(address)
     val joinAddress: String get() = if (port == UdpTransport.DEFAULT_PORT) address else "$address:$port"
     val isFull: Boolean get() = players >= maxPlayers
 }

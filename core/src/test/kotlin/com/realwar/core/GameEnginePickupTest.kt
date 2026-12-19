@@ -130,6 +130,12 @@ class GameEnginePickupTest {
         assertEquals(spots.size, spots.map { it.id }.toSet().size)
         assertTrue(spots.any { it.type == PickupType.MEDKIT })
         assertTrue(spots.any { it.type == PickupType.AMMO })
+        // Fits a home room: everything within 1.5 m sideways and 3.5 m from the poster wall,
+        // and no two spots so close that one step grabs both.
+        assertTrue(spots.all { kotlin.math.abs(it.x) <= 1.5f && it.z in 0.8f..3.5f })
+        for (a in spots) for (b in spots) if (a.id < b.id) {
+            assertTrue(kotlin.math.hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) > 2 * 0.9)
+        }
     }
 }
 

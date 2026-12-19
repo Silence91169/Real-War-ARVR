@@ -199,6 +199,39 @@ class UdpTransport(
             } else a to defaultPort
         }
 
+        /**
+         * The address other phones on this Wi-Fi / hotspot can reach: a private LAN address,
+         * preferring Wi-Fi and hotspot interfaces over mobile data.
+         */
+        fun preferredLanIpv4(): String? {
+            val found = ArrayList<Pair<String, String>>() // iface name, ip
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+                for (iface in ifaces) {
+                    if (!iface.isUp || iface.isLoopback) continue
+                    for (addr in iface.inetAddresses) {
+                        if (!addr.isLoopbackAddress && addr.address.size == 4) {
+                            addr.hostAddress?.let { found += iface.name.orEmpty() to it }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            return pickLanAddress(found)
+        }
+
+        /** Ranks (interface name, IPv4) pairs: private + Wi-Fi/hotspot first, mobile data last. */
+        fun pickLanAddress(candidates: List<Pair<String, String>>): String? {
+            fun score(name: String, ip: String): Int {
+                var s = 0
+                if (RoomCode.isPrivateLan(ip)) s += 10
+                val n = name.lowercase()
+                if (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("softap") || n.startsWith("eth")) s += 5
+                if (n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("pdp") || n.startsWith("tun") || n.startsWith("dummy")) s -= 20
+                return s
+            }
+            return candidates.maxByOrNull { (n, ip) -> score(n, ip) }?.second
+        }
+
         fun localIpv4Addresses(): List<String> {
             val out = ArrayList<String>()
             try {

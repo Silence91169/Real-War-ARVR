@@ -30,7 +30,7 @@ class LanBeaconTest {
         assertEquals(8, room.maxPlayers)
         assertEquals("LOBBY", room.phase)
         assertEquals("192.168.1.20", room.joinAddress)
-        assertEquals(RoomCode.encode("192.168.1.20"), room.roomCode)
+        assertEquals("001 020", room.roomCode)
         assertFalse(room.isFull)
     }
 

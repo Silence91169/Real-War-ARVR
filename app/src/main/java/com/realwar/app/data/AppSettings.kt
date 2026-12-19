@@ -71,6 +71,16 @@ class AppSettings(context: Context) {
     val weapon: WeaponSpec get() = Weapons.byId(weaponId)
 
     /** One-time "check your surroundings" acknowledgement before the first deployment. */
+    /** Posters printed on A4 instead of A3 (changes the size ARCore assumes). */
+    var posterA4: Boolean
+        get() = prefs.getBoolean("poster_a4", false)
+        set(v) { prefs.edit().putBoolean("poster_a4", v).apply() }
+
+    /** The "how to play / poster setup" guide was shown once. */
+    var arGuideSeen: Boolean
+        get() = prefs.getBoolean("ar_guide_seen", false)
+        set(v) { prefs.edit().putBoolean("ar_guide_seen", v).apply() }
+
     var safetyAccepted: Boolean
         get() = prefs.getBoolean("safety_accepted", false)
         set(v) { prefs.edit().putBoolean("safety_accepted", v).apply() }

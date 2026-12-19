@@ -347,6 +347,8 @@ private fun ArHud(
 ) {
     val context = LocalContext.current
     var exitConfirm by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+    var paperChanged by remember { mutableStateOf(false) }
     var selectedLink by remember { mutableStateOf(if (preferHost) ArLinkMode.UDP_HOST else ArLinkMode.UDP_CLIENT) }
     var hostAddress by remember { mutableStateOf(graph.settings.lastHostAddress) }
     var portText by remember { mutableStateOf(graph.settings.hostPort.toString()) }
@@ -393,12 +395,17 @@ private fun ArHud(
         if (!state.calibrated) {
             Box(Modifier.fillMaxSize().background(Color(0x66050709)))
             // Tactical optical scan guide in center
-            Box(Modifier.align(Alignment.Center).offset(y = (-24).dp).width(220.dp).height(112.dp)) {
+            Box(Modifier.align(Alignment.Center).offset(y = (-24).dp).width(250.dp).height(112.dp)) {
                 CornerBrackets(Rw.Signal.copy(alpha = 0.85f), size = 18.dp, inset = 0.dp, stroke = 2.dp)
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("POINT AT POSTER A OR B", style = TitleM.copy(fontSize = 15.sp, lineHeight = 17.sp), color = Rw.Text)
+                    Text("SCAN POSTER A", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
                     Spacer(Modifier.height(2.dp))
-                    FlatTag("FILL ~25% OF FRAME", Rw.Signal)
+                    Text("Point the camera at the printed poster.\nGet close until it fills this box.", style = BodyS.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Rw.TextSoft, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "NO POSTER? TAP HERE", style = MicroTech, color = Rw.Cyan,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); showGuide = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
                 }
             }
             val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
@@ -418,7 +425,7 @@ private fun ArHud(
                 }
             } else {
                 Text(
-                    if (state.tracking == "TRACKING") "Searching for a feature-rich poster…" else "ARCore tracking: ${state.tracking}" + (state.trackingReason?.let { " (${it.lowercase()})" } ?: ""),
+                    if (state.tracking == "TRACKING") "Looking for Poster A…" else "ARCore tracking: ${state.tracking}" + (state.trackingReason?.let { " (${it.lowercase()})" } ?: ""),
                     style = BodyS.copy(fontSize = 12.sp), color = Rw.TextSoft, maxLines = 1,
                     modifier = Modifier.align(Alignment.Center).offset(y = 44.dp).background(Color(0xCC0E2B57)).padding(horizontal = 10.dp, vertical = 3.dp),
                 )
@@ -449,8 +456,9 @@ private fun ArHud(
                         state.phase == "INITIALIZING" -> "STARTING ARCORE…"
                         state.phase == "ERROR" -> "ARCORE ERROR"
                         state.matchRunning -> "MATCH LIVE"
-                        state.roomActive -> "ROOM OPEN · ${state.transportLabel.take(24)}"
-                        else -> "CALIBRATION · NO ROOM"
+                        !state.calibrated -> "STEP 1 OF 2 · SCAN POSTER A"
+                        state.roomActive -> if (state.isHost) "STEP 2 OF 2 · WAIT FOR FRIENDS, THEN START" else "STEP 2 OF 2 · WAITING FOR HOST"
+                        else -> "STEP 2 OF 2 · HOST OR JOIN A GAME"
                     }
                     Text(statusText, style = MicroTech, color = if (state.phase == "ERROR") Rw.Danger else Rw.Muted, maxLines = 1)
                 }
@@ -460,6 +468,10 @@ private fun ArHud(
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { graph.sound.uiTap(); controller.requestResync() }.padding(horizontal = 8.dp, vertical = 10.dp),
                     )
                 }
+                Text(
+                    "HELP", style = MicroTech, color = Rw.Cyan,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { graph.sound.uiTap(); showGuide = true }.padding(horizontal = 10.dp, vertical = 10.dp),
+                )
                 Text(
                     if (graph.settings.debugOverlay) "DBG ON" else "DBG",
                     style = MicroTech, color = if (graph.settings.debugOverlay) Rw.Signal else Rw.Muted,
@@ -549,6 +561,15 @@ private fun ArHud(
             ArMatchEndOverlay(state.game!!, state, graph, controller, gameMode, onLeave = { controller.stopRoom(); onExit() }, onBackToLobby = { controller.hostCloseMatch() })
         }
 
+        if (paperChanged && !showGuide) {
+            Text(
+                "Paper size changed. Go back and open the game again to use it.",
+                style = BodyS.copy(fontSize = 12.sp), color = Rw.Amber,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp).background(Color(0xEE0E2B57)).padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+        if (showGuide) ArSetupGuide(graph, onClose = { showGuide = false }, onPaperChanged = { paperChanged = true })
+
         if (exitConfirm) {
             EmberSheet(Modifier.width(440.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -619,41 +640,47 @@ private fun ArLobbyHud(
         ) {
             if (!state.roomActive) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FlatTag(if (isFfa) "FREE FOR ALL  ·  HOST OR JOIN" else "TEAMS  ·  HOST OR JOIN", Rw.TextSoft)
+                    FlatTag(if (isFfa) "FREE FOR ALL  ·  EVERYONE VS EVERYONE" else "TEAMS  ·  ALPHA VS BRAVO", Rw.TextSoft)
                     Spacer(Modifier.weight(1f))
-                    FlatTag(if (state.calibrated) "Poster ready" else "Scan poster first", if (state.calibrated) Rw.TextSoft else Rw.Signal)
+                    FlatTag(if (state.calibrated) "POSTER READY ✓" else "STEP 1: SCAN POSTER A", if (state.calibrated) Rw.Success else Rw.Signal)
                 }
                 Spacer(Modifier.height(2.dp))
-                val modes = listOf(ArLinkMode.UDP_HOST, ArLinkMode.UDP_CLIENT, ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT)
-                EmberTabs(modes.map { it.title }, modes.indexOf(selectedLink), { onSelectLink(modes[it]) }, scrollable = true)
+                val hosting = selectedLink.isHost
+                val nearby = selectedLink.nearby
+                fun pick(host: Boolean, nb: Boolean) = when {
+                    host && nb -> ArLinkMode.NEARBY_HOST
+                    host -> ArLinkMode.UDP_HOST
+                    nb -> ArLinkMode.NEARBY_CLIENT
+                    else -> ArLinkMode.UDP_CLIENT
+                }
+                EmberTabs(listOf("HOST GAME", "JOIN GAME"), if (hosting) 0 else 1, { onSelectLink(pick(it == 0, nearby)) })
                 Spacer(Modifier.height(4.dp))
                 when (selectedLink) {
                     ArLinkMode.UDP_HOST -> {
-                        val ips = remember { UdpTransport.localIpv4Addresses() }
+                        val ip = remember { UdpTransport.preferredLanIpv4() }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                val code = ips.firstNotNullOfOrNull { RoomCode.encode(it) }
+                                val code = ip?.let { RoomCode.encodeNumeric(it) }
                                 Text(
-                                    if (code != null) "ROOM CODE  $code" else "No Wi-Fi / hotspot address — connect first",
-                                    style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                                    if (code != null) "ROOM CODE  $code" else "Turn on Wi-Fi or your hotspot first",
+                                    style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
                                     color = if (code == null) Rw.Amber else Rw.Signal, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                FlatTag("Friends type this code to join  ·  IPv4 ${ips.firstOrNull() ?: "—"}  ·  port ${portText.ifBlank { "47800" }}", Rw.Muted)
+                                FlatTag("Friends on your Wi-Fi / hotspot see your room and tap it", Rw.Muted)
                             }
-                            EmberField(portText, onPortText, Modifier.width(58.dp), textSize = 13)
                             Spacer(Modifier.width(8.dp))
-                            MinButton("Open Room", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(138.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                            MinButton("Open Room", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(150.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
                         }
                     }
                     ArLinkMode.UDP_CLIENT -> {
                         if (state.foundRooms.isEmpty()) {
-                            FlatTag("SEARCHING THIS WI-FI FOR ROOMS…  or type the host's room code", Rw.Muted)
+                            FlatTag("LOOKING FOR ROOMS ON THIS WI-FI…  or type the 6-digit code", Rw.Muted)
                         } else {
                             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                                 state.foundRooms.forEach { room ->
                                     val joinable = room.players < room.maxPlayers && room.phase != "PLAYING"
                                     MinButton(
-                                        "${room.hostName}  ${room.players}/${room.maxPlayers}" + (if (room.phase == "PLAYING") "  LIVE" else ""),
+                                        "JOIN ${room.hostName}  ${room.players}/${room.maxPlayers}" + (if (room.phase == "PLAYING") "  LIVE" else ""),
                                         { if (joinable) { graph.sound.uiTap(); onStartUdp(room) } },
                                         Modifier.padding(end = 6.dp),
                                         kind = if (joinable) MinButtonKind.PRIMARY else MinButtonKind.GHOST, height = 34.dp, fontSize = 14,
@@ -663,50 +690,61 @@ private fun ArLobbyHud(
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "room code or host ip", textSize = 13)
-                            Spacer(Modifier.width(6.dp))
-                            EmberField(portText, onPortText, Modifier.width(54.dp), textSize = 13)
+                            EmberField(hostAddress, onHostAddress, Modifier.weight(1f), placeholder = "6-digit room code", textSize = 14)
                             Spacer(Modifier.width(8.dp))
-                            MinButton("Join Room", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(132.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                            MinButton("Join", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(120.dp), kind = MinButtonKind.GHOST, height = 40.dp, fontSize = 17)
                         }
                     }
                     ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (selectedLink == ArLinkMode.NEARBY_HOST) "Advertise a Nearby room. Friends tap Nearby Join." else "Join the first Nearby host on this network.",
-                                style = BodyS.copy(fontSize = 13.sp), color = Rw.Muted, modifier = Modifier.weight(1f), maxLines = 2,
+                                if (hosting) "No-Wi-Fi mode: phones connect directly over Bluetooth + Wi-Fi Direct. Friends pick JOIN GAME in this mode too."
+                                else "No-Wi-Fi mode: joins the first host nearby that is also in this mode.",
+                                style = BodyS.copy(fontSize = 12.5.sp), color = Rw.Muted, modifier = Modifier.weight(1f), maxLines = 2,
                             )
                             Spacer(Modifier.width(8.dp))
-                            MinButton(if (selectedLink == ArLinkMode.NEARBY_HOST) "Advertise" else "Join Nearby", { graph.sound.uiTap(); onStartNearby() }, Modifier.width(130.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
+                            MinButton(if (hosting) "Open Room" else "Join", { graph.sound.uiTap(); onStartNearby() }, Modifier.width(130.dp), kind = MinButtonKind.PRIMARY, height = 40.dp, fontSize = 17)
                         }
                     }
-                    else -> {}
                 }
+                Text(
+                    if (nearby) "‹ Back to Wi-Fi mode" else "No Wi-Fi? Use direct phone-to-phone mode ›",
+                    style = BodyS.copy(fontSize = 11.5.sp), color = Rw.Cyan,
+                    modifier = Modifier.clickable { graph.sound.uiTap(); onSelectLink(pick(hosting, !nearby)) }.padding(vertical = 3.dp),
+                )
                 permNote?.let { Text(it, style = BodyS.copy(fontSize = 12.sp), color = Rw.Amber, maxLines = 1) }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(if (state.roomSynced) Rw.Success else Rw.Amber))
                     Spacer(Modifier.width(6.dp))
-                    FlatTag(if (state.roomSynced) "LINKED" else "LINKING…", if (state.roomSynced) Rw.Success else Rw.Amber)
-                    Spacer(Modifier.width(8.dp))
-                    Text(state.transportLabel, style = MicroTech, color = Rw.Muted, maxLines = 1, modifier = Modifier.weight(1f))
-                    state.clock?.let { FlatTag(String.format(Locale.US, "RTT %.1fms", it.lastRttMs), Rw.Muted) }
-                    Spacer(Modifier.width(8.dp))
-                    FlatTag(if (state.isHost) "HOST #${state.localId}" else "CLIENT #${state.localId}", Rw.TextSoft)
+                    FlatTag(
+                        when { state.isHost -> "YOUR ROOM IS OPEN"; state.roomSynced -> "CONNECTED TO HOST"; else -> "CONNECTING…" },
+                        if (state.roomSynced || state.isHost) Rw.Success else Rw.Amber,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (graph.settings.debugOverlay) {
+                        state.clock?.let { FlatTag(String.format(Locale.US, "RTT %.1fms", it.lastRttMs), Rw.Muted) }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    FlatTag("${state.roomPlayers.size}/8 PLAYERS", Rw.TextSoft)
                 }
                 state.roomCode?.let { code ->
-                    Text("ROOM CODE  $code", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Rw.Signal, maxLines = 1)
+                    Text("ROOM CODE  $code", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Rw.Signal, maxLines = 1)
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        state.roomPlayers.forEach { p ->
+                        state.roomPlayers.forEachIndexed { i, p ->
                             Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(6.dp).clip(CircleShape).background(if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo))
+                                val dot = if (isFfa) Rw.Signal else if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
                                 Spacer(Modifier.width(5.dp))
-                                Text("${p.name} #${p.id}" + (if (p.isSelf) " (YOU)" else ""), style = MonoM.copy(fontSize = 11.5.sp), color = Rw.Text, modifier = Modifier.width(124.dp), maxLines = 1)
-                                Text(if (isFfa) "SOLO" else if (p.team == 0) "ALPHA" else "BRAVO", style = MicroTech, color = if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo, modifier = Modifier.width(44.dp))
-                                FlatTag(if (p.linked) "LINKED" else "SCAN POSTER", if (p.linked) Rw.TextSoft else Rw.Signal)
+                                Text(
+                                    lobbyPlayerName(p.name, i) + (if (p.isSelf) " (YOU)" else "") + (if (p.isHost) " ★" else ""),
+                                    style = MonoM.copy(fontSize = 11.5.sp), color = Rw.Text, modifier = Modifier.width(150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!isFfa) Text(if (p.team == 0) "ALPHA" else "BRAVO", style = MicroTech, color = dot, modifier = Modifier.width(44.dp))
+                                FlatTag(if (p.linked) "READY ✓" else "SCANNING POSTER…", if (p.linked) Rw.Success else Rw.Amber)
                             }
                         }
                     }
@@ -714,8 +752,13 @@ private fun ArLobbyHud(
                     if (state.isHost) {
                         Column(horizontalAlignment = Alignment.End) {
                             val ready = state.linkedPeers >= 1
+                            val notReady = state.roomPlayers.count { !it.linked }
                             MinButton(
-                                if (ready) (if (isFfa) "Start FFA" else "Start Teams") else "Waiting…",
+                                when {
+                                    ready -> "Start"
+                                    state.roomPlayers.size < 2 -> "Waiting for players"
+                                    else -> "Waiting: $notReady scanning"
+                                },
                                 { graph.sound.uiTap(); controller.hostStartMatch(gameMode) },
                                 Modifier.width(170.dp), kind = MinButtonKind.PRIMARY, enabled = ready, height = 42.dp, fontSize = 18,
                             )
@@ -724,7 +767,7 @@ private fun ArLobbyHud(
                         }
                     } else {
                         Column(horizontalAlignment = Alignment.End) {
-                            FlatTag("WAITING FOR HOST", Rw.Muted)
+                            FlatTag("HOST WILL START THE MATCH", Rw.Muted)
                             Spacer(Modifier.height(4.dp))
                             MinButton("Leave Room", { graph.sound.uiTap(); controller.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
                         }
@@ -1134,3 +1177,8 @@ private fun formatClockMs(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
 }
+
+
+/** Shows "PLAYER 2" instead of the generic default callsign, so rows are easy to tell apart. */
+internal fun lobbyPlayerName(name: String, index: Int): String =
+    if (name.isBlank() || name.equals("OPERATOR", ignoreCase = true)) "PLAYER ${index + 1}" else name

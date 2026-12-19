@@ -138,13 +138,26 @@ class SharedFrameEstimator(
     fun sharedToAr(sharedPose: Pose): Pose? = worldFromAr?.inverse()?.times(sharedPose)
 
     companion object {
-        /** Default two-poster arena: primary at origin, re-sync poster 8 m away facing the same way. */
-        fun defaultAnchors(farDistanceMeters: Float = 8f): List<PosterAnchor> = listOf(
-            PosterAnchor("poster_main", 0.297f, 0.420f, Pose.IDENTITY, isPrimary = true),
+        const val A3_WIDTH_M = 0.297f
+        const val A3_HEIGHT_M = 0.420f
+        const val A4_WIDTH_M = 0.210f
+        const val A4_HEIGHT_M = 0.297f
+
+        /**
+         * Default two-poster arena: primary at origin, re-sync poster 8 m away facing the same way.
+         * [a4] = the posters were printed on A4 instead of A3. ARCore needs the true printed
+         * width to measure distance, so every phone in a match must use the same paper size.
+         */
+        fun defaultAnchors(farDistanceMeters: Float = 8f, a4: Boolean = false): List<PosterAnchor> {
+            val w = if (a4) A4_WIDTH_M else A3_WIDTH_M
+            val h = if (a4) A4_HEIGHT_M else A3_HEIGHT_M
+            return listOf(
+            PosterAnchor("poster_main", w, h, Pose.IDENTITY, isPrimary = true),
             PosterAnchor(
-                "poster_far", 0.297f, 0.420f,
+                "poster_far", w, h,
                 Pose(Vec3(0f, 0f, -farDistanceMeters), Quat.IDENTITY), isPrimary = false,
             ),
-        )
+            )
+        }
     }
 }

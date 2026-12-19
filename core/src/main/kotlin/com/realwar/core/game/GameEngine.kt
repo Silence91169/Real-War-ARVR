@@ -51,13 +51,16 @@ data class PickupState(
 
 data class PickupEvent(val playerId: Int, val pickupId: Int, val type: PickupType, val amount: Int)
 
-/** Default arena layout: two medkits and two ammo crates spread around a 6 m x 7 m play area. */
+/**
+ * Default arena layout, sized for a normal room (about 3 m x 4 m in front of Poster A): two
+ * medkits and two ammo crates. +X is right of the poster, +Z is out from the wall into the room.
+ */
 object PickupLayout {
     fun default(): List<PickupSpot> = listOf(
-        PickupSpot(1, PickupType.MEDKIT, -2.4f, 3.0f),
-        PickupSpot(2, PickupType.AMMO, 2.4f, 3.0f),
-        PickupSpot(3, PickupType.AMMO, -2.0f, 6.5f),
-        PickupSpot(4, PickupType.MEDKIT, 2.0f, 6.5f),
+        PickupSpot(1, PickupType.MEDKIT, -1.3f, 1.4f),
+        PickupSpot(2, PickupType.AMMO, 1.3f, 1.4f),
+        PickupSpot(3, PickupType.AMMO, -1.0f, 3.4f),
+        PickupSpot(4, PickupType.MEDKIT, 1.0f, 3.4f),
     )
 }
 

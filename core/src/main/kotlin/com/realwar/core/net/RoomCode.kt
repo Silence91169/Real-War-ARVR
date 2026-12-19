@@ -42,14 +42,49 @@ object RoomCode {
     }
 
     /**
-     * Accepts what a player typed in the join box: a room code, a plain IPv4, or "ip:port".
-     * Returns the address to connect to, or null if it is neither.
+     * Numbers-only room code: the last two parts of the host's IPv4, 3 digits each, shown as
+     * "018 068". Phones on the same Wi-Fi / hotspot share the first two parts, so the joiner fills
+     * those in from its own address. Example: host 10.7.18.68 -> "018 068".
      */
-    fun resolveJoinInput(input: String): String? {
+    fun encodeNumeric(ipv4: String): String? {
+        val parts = ipv4.trim().split('.')
+        if (parts.size != 4) return null
+        val n = parts.map { it.toIntOrNull() ?: return null }
+        if (n.any { it !in 0..255 }) return null
+        return String.format("%03d %03d", n[2], n[3])
+    }
+
+    /** Decodes a 6-digit numeric code using the joiner's own LAN address for the first two parts. */
+    fun decodeNumeric(code: String, localIpv4: String?): String? {
+        val digits = code.filter { !it.isWhitespace() && it != '-' }
+        if (digits.length != 6 || !digits.all(Char::isDigit)) return null
+        val c = digits.substring(0, 3).toInt()
+        val d = digits.substring(3).toInt()
+        if (c > 255 || d > 255) return null
+        val local = localIpv4?.split('.')?.takeIf { it.size == 4 } ?: return null
+        val a = local[0].toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+        val b = local[1].toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+        return "$a.$b.$c.$d"
+    }
+
+    /** True for 10/8, 172.16/12 and 192.168/16 (home Wi-Fi and phone hotspots). */
+    fun isPrivateLan(ipv4: String): Boolean {
+        val p = ipv4.split('.').mapNotNull { it.toIntOrNull() }
+        if (p.size != 4) return false
+        return p[0] == 10 || (p[0] == 172 && p[1] in 16..31) || (p[0] == 192 && p[1] == 168)
+    }
+
+    /**
+     * Accepts what a player typed in the join box: a 6-digit numeric code, an older letter code,
+     * a plain IPv4, or "ip:port". [localIpv4] is this phone's Wi-Fi address (needed for numeric
+     * codes). Returns the address to connect to, or null if the input is none of these.
+     */
+    fun resolveJoinInput(input: String, localIpv4: String? = null): String? {
         val t = input.trim()
         if (t.isEmpty()) return null
         val ipPart = t.substringBefore(':')
         if (ipPart.count { it == '.' } == 3 && ipPart.split('.').all { s -> s.toIntOrNull()?.let { it in 0..255 } == true }) return t
+        decodeNumeric(t, localIpv4)?.let { return it }
         return decode(t)
     }
 }

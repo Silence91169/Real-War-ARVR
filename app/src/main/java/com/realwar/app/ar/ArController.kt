@@ -159,7 +159,7 @@ class ArController(
     @Volatile private var localStreak = 0
     private var sessionError: String? = null
 
-    private val sharedFrame = SharedFrameEstimator(SharedFrameEstimator.defaultAnchors(8f))
+    private val sharedFrame = SharedFrameEstimator(SharedFrameEstimator.defaultAnchors(8f, a4 = graph.settings.posterA4))
     @Volatile private var resyncRequested = false
     @Volatile private var posterVisible: String? = null
 
@@ -594,7 +594,10 @@ class ArController(
         }
         // Clients may type the host's room code (e.g. "K8RT-3QA") or a plain IPv4 address.
         val joinAddress = if (!mode.isHost && !mode.nearby) {
-            RoomCode.resolveJoinInput(hostAddress) ?: run { addFeed("ROOM CODE NOT RECOGNISED"); publishState(); return }
+            RoomCode.resolveJoinInput(hostAddress, UdpTransport.preferredLanIpv4()) ?: run {
+                addFeed(if (UdpTransport.preferredLanIpv4() == null) "JOIN THE HOST'S WI-FI OR HOTSPOT FIRST" else "ROOM CODE NOT RECOGNISED — 6 DIGITS")
+                publishState(); return
+            }
         } else hostAddress
         val localId = if (mode.isHost) 1 else 2 + Random().nextInt(200)
         try {
@@ -1870,7 +1873,7 @@ class ArController(
             val markerNow = marker?.takeIf { SystemClock.uptimeMillis() - it.atMs < 1200 }
             val hint = pickupHint(snap, localId, cam)
             val code = if (roomIsHost && linkMode == ArLinkMode.UDP_HOST) {
-                UdpTransport.localIpv4Addresses().firstNotNullOfOrNull { RoomCode.encode(it) }
+                UdpTransport.preferredLanIpv4()?.let { RoomCode.encodeNumeric(it) }
             } else null
             _state.value = ArUiState(
                 phase = when {
