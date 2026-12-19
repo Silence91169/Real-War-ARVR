@@ -51,27 +51,27 @@ private data class GuideStep(val title: String, val lines: List<String>)
 
 private val guideSteps = listOf(
     GuideStep(
-        "PRINT POSTER A",
+        "WHY LINE UP?",
         listOf(
-            "Tap Share Poster A and print it (any print shop can do it from the PDF).",
-            "A3 paper (best): print at 100% / actual size. A4 paper: choose \"fit to page\" so the whole poster is on one sheet.",
-            "Pick the paper you used below. Every phone in the match must pick the same size.",
+            "Every phone builds its own private 3D map of the room, starting wherever it was switched on.",
+            "If two phones start in different places, they disagree about where everyone is, and shots miss.",
+            "Lining up from the same spot gives all phones the same starting point. Then, when you aim at a friend, your phone knows where they really stand.",
         ),
     ),
     GuideStep(
-        "STICK IT ON A WALL",
+        "LINE UP (NO PRINTING)",
         listOf(
-            "Tape Poster A flat on a wall at eye level, in a bright room. No folds, no glare.",
-            "Keep about 3 m x 4 m of open floor in front of it. That floor is your arena.",
-            "Poster B is optional (for big halls only). At home, just use Poster A.",
+            "Pick a spot about 2 big steps from a wall (a floor tile or a shoe works) and a mark on that wall (a switch or door handle).",
+            "One at a time: stand on the spot, aim the + at the mark, tap ALIGN HERE.",
+            "If aim feels off later, walk back to the spot, aim at the mark and tap RE-ALIGN.",
         ),
     ),
     GuideStep(
-        "SCAN THE POSTER",
+        "POSTER (OPTIONAL, MORE ACCURATE)",
         listOf(
-            "Every player stands 1 to 2 steps from Poster A and points the camera at it.",
-            "Move until the poster fills about a quarter of the screen and hold still.",
-            "When the screen says POSTER READY, you are calibrated. If aim drifts later, look at the poster and tap RE-SYNC.",
+            "Want even better accuracy? Print Poster A and tape it flat on the wall at eye level.",
+            "A3 paper: print at 100% / actual size. A4 paper: choose \"fit to page\" and pick A4 below.",
+            "Then just point the camera at the poster instead of tapping ALIGN HERE. Poster B is only for big halls.",
         ),
     ),
     GuideStep(
@@ -79,7 +79,7 @@ private val guideSteps = listOf(
         listOf(
             "Everyone connects to the same Wi-Fi, or to the host's phone hotspot.",
             "One phone taps HOST GAME. The others tap JOIN GAME, then tap the room that appears (or type the 6-digit code).",
-            "When every player shows READY, the host taps START.",
+            "When every player shows READY (lined up), the host taps START.",
         ),
     ),
     GuideStep(
@@ -118,8 +118,8 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
             Modifier.displayCutoutPadding().fillMaxWidth(0.9f).fillMaxHeight(0.86f)
                 .clip(RwCut).background(Rw.Panel).border(1.dp, Rw.Line, RwCut).padding(18.dp),
         ) {
-            // Left: poster preview + share buttons
-            Column(Modifier.width(150.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Left: poster preview + share buttons (only on the optional-poster step)
+            if (step == 2) Column(Modifier.width(150.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (poster != null) {
                     Image(
                         poster, contentDescription = "Poster A",
@@ -128,11 +128,11 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                     )
                 } else Spacer(Modifier.weight(1f))
                 Spacer(Modifier.height(8.dp))
-                MinButton("Share Poster A", {
+                MinButton("Poster A (optional)", {
                     graph.sound.uiTap()
                     ShareUtil.copyAssetToCache(context, "print/poster_main_A3.pdf", "RealWar_Poster_A.pdf")
                         ?.let { ShareUtil.shareFile(context, it, "application/pdf", "Print Real War Poster A") }
-                }, Modifier.fillMaxWidth(), kind = MinButtonKind.PRIMARY, height = 34.dp, fontSize = 13)
+                }, Modifier.fillMaxWidth(), kind = MinButtonKind.GHOST, height = 34.dp, fontSize = 13)
                 Spacer(Modifier.height(4.dp))
                 MinButton("Poster B (optional)", {
                     graph.sound.uiTap()
@@ -140,7 +140,7 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                         ?.let { ShareUtil.shareFile(context, it, "application/pdf", "Print Real War Poster B") }
                 }, Modifier.fillMaxWidth(), kind = MinButtonKind.GHOST, height = 30.dp, fontSize = 11)
             }
-            Spacer(Modifier.width(18.dp))
+            if (step == 2) Spacer(Modifier.width(18.dp))
             // Right: the current step
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,7 +162,7 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                         Text(line, style = BodyS.copy(fontSize = 13.5.sp, lineHeight = 18.sp), color = Rw.TextSoft)
                     }
                 }
-                if (step == 0) {
+                if (step == 2) {
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("I PRINTED ON", style = BodyS.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Rw.Muted)

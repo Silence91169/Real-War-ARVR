@@ -394,19 +394,33 @@ private fun ArHud(
 
         if (!state.calibrated) {
             Box(Modifier.fillMaxSize().background(Color(0x66050709)))
-            // Tactical optical scan guide in center
-            Box(Modifier.align(Alignment.Center).offset(y = (-24).dp).width(250.dp).height(112.dp)) {
-                CornerBrackets(Rw.Signal.copy(alpha = 0.85f), size = 18.dp, inset = 0.dp, stroke = 2.dp)
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("SCAN POSTER A", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
-                    Spacer(Modifier.height(2.dp))
-                    Text("Point the camera at the printed poster.\nGet close until it fills this box.", style = BodyS.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Rw.TextSoft, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        "NO POSTER? TAP HERE", style = MicroTech, color = Rw.Cyan,
-                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); showGuide = true }.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+            // Alignment: no-print "stand on the spot and aim at the mark", or scan Poster A.
+            Box(Modifier.align(Alignment.Center).offset(y = (-38).dp).size(34.dp)) {
+                Box(Modifier.align(Alignment.Center).width(34.dp).height(2.dp).background(Rw.Signal))
+                Box(Modifier.align(Alignment.Center).width(2.dp).height(34.dp).background(Rw.Signal))
+            }
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 56.dp).width(430.dp)
+                    .clip(RwCut).background(Color(0xE60E2B57)).border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("LINE UP WITH YOUR FRIENDS", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
+                Text(
+                    "Everyone stands on the same spot, 2 steps from a wall, and aims the + at the same mark (a switch or door handle). Then tap ALIGN HERE.",
+                    style = BodyS.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Rw.TextSoft,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+            Column(Modifier.align(Alignment.Center).offset(y = 46.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                MinButton(
+                    "Align here", { graph.sound.uiTap(); controller.requestWallAlign() },
+                    Modifier.width(190.dp), kind = MinButtonKind.PRIMARY, height = 42.dp, fontSize = 18,
+                    enabled = state.tracking == "TRACKING",
+                )
+                Text(
+                    "Printed Poster A? Just point at it.  ·  HELP", style = MicroTech, color = Rw.Cyan,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); showGuide = true }.padding(horizontal = 6.dp, vertical = 3.dp),
+                )
             }
             val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
             if (lowLight) {
@@ -425,9 +439,9 @@ private fun ArHud(
                 }
             } else {
                 Text(
-                    if (state.tracking == "TRACKING") "Looking for Poster A…" else "ARCore tracking: ${state.tracking}" + (state.trackingReason?.let { " (${it.lowercase()})" } ?: ""),
+                    if (state.tracking == "TRACKING") "Camera ready" else "ARCore tracking: ${state.tracking}" + (state.trackingReason?.let { " (${it.lowercase()})" } ?: ""),
                     style = BodyS.copy(fontSize = 12.sp), color = Rw.TextSoft, maxLines = 1,
-                    modifier = Modifier.align(Alignment.Center).offset(y = 44.dp).background(Color(0xCC0E2B57)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    modifier = Modifier.align(Alignment.Center).offset(y = 110.dp).background(Color(0xCC0E2B57)).padding(horizontal = 10.dp, vertical = 3.dp),
                 )
             }
         }
@@ -456,7 +470,7 @@ private fun ArHud(
                         state.phase == "INITIALIZING" -> "STARTING ARCORE…"
                         state.phase == "ERROR" -> "ARCORE ERROR"
                         state.matchRunning -> "MATCH LIVE"
-                        !state.calibrated -> "STEP 1 OF 2 · SCAN POSTER A"
+                        !state.calibrated -> "STEP 1 OF 2 · LINE UP (ALIGN HERE)"
                         state.roomActive -> if (state.isHost) "STEP 2 OF 2 · WAIT FOR FRIENDS, THEN START" else "STEP 2 OF 2 · WAITING FOR HOST"
                         else -> "STEP 2 OF 2 · HOST OR JOIN A GAME"
                     }
@@ -464,8 +478,11 @@ private fun ArHud(
                 }
                 if (state.calibrated) {
                     Text(
-                        if (state.resyncRequested) "ARMED…" else "RE-SYNC", style = MicroTech, color = Rw.TextSoft,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { graph.sound.uiTap(); controller.requestResync() }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        if (state.resyncRequested) "ARMED…" else "RE-ALIGN", style = MicroTech, color = Rw.TextSoft,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                            graph.sound.uiTap()
+                            if (state.calibrationAnchor == "wall_align" || state.calibrationAnchor == null) controller.requestWallAlign() else controller.requestResync()
+                        }.padding(horizontal = 8.dp, vertical = 10.dp),
                     )
                 }
                 Text(
@@ -620,7 +637,7 @@ internal fun ArLobbyHud(
     val weapon = graph.settings.weapon
     Box(Modifier.fillMaxSize()) {
         if (state.calibrated) {
-            WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
+            if (graph.settings.showGunInAr) WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
             Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp)) {
                 val lobbyReady = state.phase == "ACTIVE" && state.tracking == "TRACKING" && (!state.roomActive || state.roomSynced)
                 ArCircleFire(
@@ -642,7 +659,7 @@ internal fun ArLobbyHud(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FlatTag(if (isFfa) "FREE FOR ALL  ·  EVERYONE VS EVERYONE" else "TEAMS  ·  ALPHA VS BRAVO", Rw.TextSoft)
                     Spacer(Modifier.weight(1f))
-                    FlatTag(if (state.calibrated) "POSTER READY ✓" else "STEP 1: SCAN POSTER A", if (state.calibrated) Rw.Success else Rw.Signal)
+                    FlatTag(if (state.calibrated) "ALIGNED ✓" else "STEP 1: ALIGN FIRST", if (state.calibrated) Rw.Success else Rw.Signal)
                 }
                 Spacer(Modifier.height(2.dp))
                 val hosting = selectedLink.isHost
@@ -744,7 +761,7 @@ internal fun ArLobbyHud(
                                     style = MonoM.copy(fontSize = 11.5.sp), color = Rw.Text, modifier = Modifier.width(150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (!isFfa) Text(if (p.team == 0) "ALPHA" else "BRAVO", style = MicroTech, color = dot, modifier = Modifier.width(44.dp))
-                                FlatTag(if (p.linked) "READY ✓" else "SCANNING POSTER…", if (p.linked) Rw.Success else Rw.Amber)
+                                FlatTag(if (p.linked) "READY ✓" else "NOT ALIGNED YET", if (p.linked) Rw.Success else Rw.Amber)
                             }
                         }
                     }
@@ -757,7 +774,7 @@ internal fun ArLobbyHud(
                                 when {
                                     ready -> "EVERYONE READY"
                                     state.roomPlayers.size < 2 -> "WAITING FOR FRIENDS TO JOIN"
-                                    else -> "$notReady STILL SCANNING THE POSTER"
+                                    else -> "$notReady NOT ALIGNED YET"
                                 },
                                 if (ready) Rw.Success else Rw.Amber,
                             )
@@ -918,7 +935,7 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
         arLastFire = state.firePulseAtMs
         if (state.firePulseAtMs > 0L) arRecoil++
     }
-    if (self?.alive == true && g.phase != GamePhase.ENDED) {
+    if (graph.settings.showGunInAr && self?.alive == true && g.phase != GamePhase.ENDED) {
         val ads = remember(weapon.id) { weaponAdsAnchor(weapon.id) }
         val reloadStartedUptime = if (reloading && self != null) {
             (SystemClock.uptimeMillis() - (hostNowNs - self.reloadStartHostNs) / 1_000_000L).coerceAtLeast(0L)

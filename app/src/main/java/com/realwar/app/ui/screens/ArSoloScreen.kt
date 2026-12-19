@@ -440,7 +440,7 @@ private fun ArSoloLive(graph: AppGraph, onExit: () -> Unit, onSimFallback: () ->
             val reloadStartedUptime = if (reloading) {
                 (nowUptime - (sim.simTimeMs - sim.reloadStartMs).coerceAtLeast(0L)).coerceAtLeast(0L)
             } else 0L
-            WeaponViewmodel3D(
+            if (graph.settings.showGunInAr) WeaponViewmodel3D(
                 assetPath = weaponModelAsset(weapon.id),
                 recoilSignal = sim.shotsFired,
                 aiming = sim.aiming && !reloading,

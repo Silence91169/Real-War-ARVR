@@ -65,8 +65,14 @@ class AppSettings(context: Context) {
         set(v) { prefs.edit().putInt("training_seconds", v.coerceIn(60, 600)).apply() }
 
     var weaponId: String
-        get() = prefs.getString("weapon_id", "mk17").orEmpty().ifBlank { "mk17" }
-        set(v) { prefs.edit().putString("weapon_id", v).apply() }
+        get() {
+            // One-time switch to the full-auto AR-556 (players asked for rapid fire by default).
+            if (!prefs.getBoolean("default_ar556_applied", false)) {
+                prefs.edit().putString("weapon_id", "ar556").putBoolean("default_ar556_applied", true).apply()
+            }
+            return prefs.getString("weapon_id", "ar556").orEmpty().ifBlank { "ar556" }
+        }
+        set(v) { prefs.edit().putString("weapon_id", v).putBoolean("default_ar556_applied", true).apply() }
 
     val weapon: WeaponSpec get() = Weapons.byId(weaponId)
 
@@ -75,6 +81,11 @@ class AppSettings(context: Context) {
     var posterA4: Boolean
         get() = prefs.getBoolean("poster_a4", false)
         set(v) { prefs.edit().putBoolean("poster_a4", v).apply() }
+
+    /** Show the 3D gun model over the camera in AR modes. Off by default: a clean camera view. */
+    var showGunInAr: Boolean
+        get() = prefs.getBoolean("show_gun_in_ar", false)
+        set(v) { prefs.edit().putBoolean("show_gun_in_ar", v).apply() }
 
     /** The "how to play / poster setup" guide was shown once. */
     var arGuideSeen: Boolean

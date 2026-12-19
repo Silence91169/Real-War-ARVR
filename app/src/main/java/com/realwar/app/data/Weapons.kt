@@ -49,7 +49,7 @@ object Weapons {
         damage = 34, cooldownMs = 450, magSize = 17, reloadMs = 1400, accuracyBar = 0.78f,
         cardTop = Color(0xFF1F6B4D), cardBottom = Color(0xFF57D68D),
         blurb = "Balanced burst-carbine. 3 hits to eliminate, 17-round cell, fast reload. The default Real War loadout.",
-        aimMs = 150, adsZoomAdd = 0.22f, recoilScale = 1.00f, autoFire = false,
+        aimMs = 150, adsZoomAdd = 0.22f, recoilScale = 1.00f, autoFire = true,
         category = "CARBINE", rangeM = 18f,
     )
     val RAPTOR = WeaponSpec(
@@ -57,7 +57,7 @@ object Weapons {
         damage = 50, cooldownMs = 900, magSize = 8, reloadMs = 1800, accuracyBar = 0.95f,
         cardTop = Color(0xFF1E4E9E), cardBottom = Color(0xFF6DB9FF),
         blurb = "Long-range rail rifle. 2 hits to eliminate, slower cycle, 8-round magazine. Built for 20 m poster lanes.",
-        aimMs = 200, adsZoomAdd = 0.80f, recoilScale = 1.20f, autoFire = false,
+        aimMs = 200, adsZoomAdd = 0.80f, recoilScale = 1.20f, autoFire = true,
         category = "SNIPER", rangeM = 40f,
     )
     val HORNET = WeaponSpec(
@@ -77,7 +77,7 @@ object Weapons {
     private fun w(
         id: String, name: String, category: String, rarity: String, rc: Color, colors: Pair<Color, Color>,
         damage: Int, cooldownMs: Long, magSize: Int, reloadMs: Long, accuracy: Float, rangeM: Float,
-        blurb: String, aimMs: Long = 140, zoom: Float = 0.22f, recoil: Float = 1f, auto: Boolean = false,
+        blurb: String, aimMs: Long = 140, zoom: Float = 0.22f, recoil: Float = 1f, auto: Boolean = true,
     ) = WeaponSpec(
         id = id, name = name, classLabel = if (category == "PISTOL" || category == "REVOLVER") "SECONDARY" else "PRIMARY",
         rarity = rarity, rarityColor = rc, damage = damage, cooldownMs = cooldownMs, magSize = magSize, reloadMs = reloadMs,
@@ -98,8 +98,8 @@ object Weapons {
     val WARDEN = w("warden", "WARDEN-10", "SMG", "RARE", Rw.Cyan, blue, 19, 115, 25, 1600, 0.50f, 12f,
         "Integrally suppressed 10 mm SMG. Quiet, steady and controllable.", aimMs = 115, zoom = 0.22f, recoil = 0.5f, auto = true)
     // ---- Rifles ----
-    val AR556 = w("ar556", "AR-556 RANGER", "RIFLE", "RARE", Rw.Cyan, blue, 22, 135, 30, 1700, 0.70f, 22f,
-        "Full-auto 5.56 rifle with prism sight. The all-rounder: good at every range.", aimMs = 150, zoom = 0.32f, recoil = 0.7f, auto = true)
+    val AR556 = w("ar556", "AR-556 RANGER", "RIFLE", "RARE", Rw.Cyan, blue, 20, 80, 30, 1700, 0.70f, 22f,
+        "Full-auto 5.56 carbine, about 750 rounds a minute. Hold FIRE and it keeps going. The all-rounder.", aimMs = 150, zoom = 0.32f, recoil = 0.7f, auto = true)
     val TALON = w("talon", "TALON-762", "BATTLE RIFLE", "EPIC", Rw.Amber, gold, 36, 260, 20, 1900, 0.80f, 28f,
         "7.62 battle rifle. Three hits to eliminate with real reach; kicks hard on full auto.", aimMs = 170, zoom = 0.3f, recoil = 1.0f, auto = true)
     val KESTREL = w("kestrel", "KESTREL BULLPUP", "RIFLE", "RARE", Rw.Cyan, blue, 21, 115, 30, 1900, 0.68f, 20f,

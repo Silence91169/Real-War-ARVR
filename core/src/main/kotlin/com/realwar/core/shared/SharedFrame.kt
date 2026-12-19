@@ -123,6 +123,36 @@ class SharedFrameEstimator(
         return SharedFrameEvent(SharedFrameEvent.Kind.SMOOTHED, anchorName, errorM, errorDeg, updated)
     }
 
+    /**
+     * No-print alignment. Every player stands on the same marked spot, faces the same wall and
+     * aims the crosshair at the same mark, then taps ALIGN. The shared origin is placed
+     * [wallDistanceMeters] straight ahead at eye height (roughly where a wall poster would be),
+     * with +Y up (gravity), +Z pointing back from the wall toward the players, matching the poster
+     * frame. Only the camera's heading is used, so tilting the phone up or down does not matter.
+     * Returns null when the phone points almost straight up or down (heading undefined).
+     */
+    @Synchronized
+    fun alignFromStandingPose(cameraPoseInAr: Pose, nowNs: Long, wallDistanceMeters: Float = WALL_ALIGN_DISTANCE_M): SharedFrameEvent? {
+        val f = cameraPoseInAr.forward
+        val h = Vec3(f.x, 0f, f.z)
+        if (h.length() < 0.35f) return null
+        val fh = h.normalized()
+        val wallPose = Pose(cameraPoseInAr.position + fh * wallDistanceMeters, Quat.fromYaw(kotlin.math.atan2(-fh.x, -fh.z)))
+        val candidate = wallPose.inverse()
+        val current = worldFromAr
+        val kind = if (current == null) SharedFrameEvent.Kind.INITIAL_SNAP else SharedFrameEvent.Kind.RESYNC_SNAP
+        val errM = current?.let { (it.inverse() * candidate).position.length() } ?: 0f
+        val errDeg = current?.let { Math.toDegrees((it.inverse() * candidate).rotation.angleTo(Quat.IDENTITY).toDouble()).toFloat() } ?: 0f
+        if (current != null) resyncCount++
+        worldFromAr = candidate
+        activeAnchorName = WALL_ALIGN_ANCHOR
+        calibrationTimeNs = nowNs
+        lastSmoothNs = nowNs
+        lastCorrectionMeters = errM
+        lastCorrectionDegrees = errDeg
+        return SharedFrameEvent(kind, WALL_ALIGN_ANCHOR, errM, errDeg, candidate)
+    }
+
     @Synchronized
     fun reset() {
         worldFromAr = null
@@ -138,6 +168,17 @@ class SharedFrameEstimator(
     fun sharedToAr(sharedPose: Pose): Pose? = worldFromAr?.inverse()?.times(sharedPose)
 
     companion object {
+        const val WALL_ALIGN_ANCHOR = "wall_align"
+        /** Players stand about two big steps (1.5 m) from the wall they aim at. */
+        const val WALL_ALIGN_DISTANCE_M = 1.5f
+
+        /**
+         * ARCore's AugmentedImage centre pose has +Y as the image normal and +Z toward the
+         * image's bottom edge. The shared frame wants poster +Y up and +Z out of the poster, so
+         * rotate -90 degrees about X: poster pose = centerPose * this.
+         */
+        val ARCORE_IMAGE_TO_POSTER: Quat = Quat.fromAxisAngle(Vec3.RIGHT, (-PI / 2).toFloat())
+
         const val A3_WIDTH_M = 0.297f
         const val A3_HEIGHT_M = 0.420f
         const val A4_WIDTH_M = 0.210f

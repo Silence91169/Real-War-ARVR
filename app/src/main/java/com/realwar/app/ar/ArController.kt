@@ -161,6 +161,7 @@ class ArController(
 
     private val sharedFrame = SharedFrameEstimator(SharedFrameEstimator.defaultAnchors(8f, a4 = graph.settings.posterA4))
     @Volatile private var resyncRequested = false
+    @Volatile private var wallAlignRequested = false
     @Volatile private var posterVisible: String? = null
 
     // Frame stats / telemetry
@@ -702,6 +703,12 @@ class ArController(
         runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
         multicastLock = null
         if (foundRooms.isNotEmpty()) { foundRooms = emptyList(); mainHandler.post { publishState() } }
+    }
+
+    /** No-print alignment on the next tracked frame (see SharedFrameEstimator.alignFromStandingPose). */
+    fun requestWallAlign() {
+        wallAlignRequested = true
+        publishState()
     }
 
     fun requestResync() {
@@ -1435,13 +1442,27 @@ class ArController(
         val allTracked = runCatching { s.getAllTrackables(AugmentedImage::class.java).filter { it.trackingState == ArTrackingState.TRACKING } }.getOrDefault(emptyList())
         for (img in allTracked) {
             val doResync = resyncRequested
-            val ev = sharedFrame.observe(img.name, img.centerPose.toCore(), frameLocalElapsed, resync = doResync)
+            // Convert ARCore's image axes (+Y = normal) to the poster frame (+Y up, +Z out).
+            val posterPose = img.centerPose.toCore() * Pose(Vec3.ZERO, SharedFrameEstimator.ARCORE_IMAGE_TO_POSTER)
+            val ev = sharedFrame.observe(img.name, posterPose, frameLocalElapsed, resync = doResync)
             if (doResync) resyncRequested = false
             if (ev != null && (ev.kind == com.realwar.core.shared.SharedFrameEvent.Kind.INITIAL_SNAP || ev.kind == com.realwar.core.shared.SharedFrameEvent.Kind.RESYNC_SNAP)) {
                 telemetry.logEvent("shared_frame_" + ev.kind.name.lowercase(), mapOf("anchor" to ev.anchorName, "correctionM" to ev.correctionMeters, "correctionDeg" to ev.correctionDegrees))
             }
         }
         posterVisible = allTracked.maxByOrNull { it.centerPose.translation[2] }?.name
+
+        // No-print alignment: the player stands on the shared spot, aims at the wall mark, taps ALIGN.
+        if (wallAlignRequested && camera.trackingState == ArTrackingState.TRACKING) {
+            wallAlignRequested = false
+            val ev = sharedFrame.alignFromStandingPose(camera.pose.toCore(), frameLocalElapsed)
+            if (ev == null) addFeed("HOLD THE PHONE UPRIGHT AND AIM AT THE WALL MARK")
+            else {
+                resyncRequested = false
+                addFeed(if (ev.kind == com.realwar.core.shared.SharedFrameEvent.Kind.INITIAL_SNAP) "ALIGNED — YOU'RE READY" else "RE-ALIGNED")
+                telemetry.logEvent("shared_frame_wall_align", mapOf("kind" to ev.kind.name, "correctionM" to ev.correctionMeters))
+            }
+        }
 
         // Intrinsics (CPU image coordinates).
         try {

@@ -82,11 +82,11 @@ class ScreenPreviewsTest {
     @Test fun howToPlayGuide() {
         graph.settings.posterA4 = false
         compose.setContent { CameraStandIn { ArSetupGuide(graph, onClose = {}) } }
-        compose.onRoot().captureRoboImage(out("02_guide_step1_print"))
+        compose.onRoot().captureRoboImage(out("02_guide_step1_why"))
         for (i in 2..5) {
             compose.onNodeWithText("Next", ignoreCase = true).performClick()
             compose.waitForIdle()
-            val n = listOf("", "", "mount", "scan", "host_join", "play")[i]
+            val n = listOf("", "", "line_up", "poster_optional", "host_join", "play")[i]
             compose.onRoot().captureRoboImage(out("02_guide_step${i}_$n"))
         }
     }

@@ -67,6 +67,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit) {
     var audio by remember { mutableStateOf(graph.settings.audioEnabled) }
     var haptics by remember { mutableStateOf(graph.settings.hapticsEnabled) }
     var debug by remember { mutableStateOf(graph.settings.debugOverlay) }
+    var showGun by remember { mutableStateOf(graph.settings.showGunInAr) }
     var detector by remember { mutableStateOf(graph.settings.detectorEnabled) }
     var governor by remember { mutableStateOf(graph.settings.thermalGovernorEnabled) }
     var policy by remember { mutableStateOf(graph.settings.noDetectionPolicy) }
@@ -122,6 +123,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit) {
                     Divider()
                     ToggleRow("Haptics", "Fire pulse, hit confirm, damage pattern", haptics) {
                         haptics = it; graph.settings.hapticsEnabled = it; graph.syncSound()
+                    }
+                    Divider()
+                    ToggleRow("Show gun in AR", "3D gun model over the camera (off = clean view)", showGun) {
+                        showGun = it; graph.settings.showGunInAr = it
                     }
                     Divider()
                     ToggleRow("Debug overlay", "Live tracking, depth, thermal, clock in AR HUD", debug) {
