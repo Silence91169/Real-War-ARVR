@@ -75,6 +75,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -111,6 +112,15 @@ dependencies {
     implementation("com.google.android.filament:filament-utils-android:1.71.5")
 
     testImplementation("junit:junit:4.13.2")
+    // Screenshot previews of Compose screens on the JVM (no emulator): Robolectric + Roborazzi.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
+    testImplementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.test:core:1.6.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

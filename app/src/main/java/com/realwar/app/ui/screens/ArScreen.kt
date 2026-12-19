@@ -611,8 +611,8 @@ private fun DebugPanel(state: ArUiState) {
 }
 
 @Composable
-private fun ArLobbyHud(
-    graph: AppGraph, controller: ArController, state: ArUiState, gameMode: String, isFfa: Boolean,
+internal fun ArLobbyHud(
+    graph: AppGraph, controller: ArController?, state: ArUiState, gameMode: String, isFfa: Boolean,
     selectedLink: ArLinkMode, onSelectLink: (ArLinkMode) -> Unit,
     hostAddress: String, onHostAddress: (String) -> Unit, portText: String, onPortText: (String) -> Unit,
     permNote: String?, onStartUdp: (ArFoundRoom?) -> Unit, onStartNearby: () -> Unit, onExit: () -> Unit,
@@ -628,8 +628,8 @@ private fun ArLobbyHud(
                     progress = state.cooldownFraction,
                     ready = lobbyReady && state.cooldownFraction <= 0f,
                     size = 64,
-                    onPress = { if (weapon.autoFire) controller.setTriggerHeld(true) else controller.fire() },
-                    onRelease = { if (weapon.autoFire) controller.setTriggerHeld(false) },
+                    onPress = { if (weapon.autoFire) controller?.setTriggerHeld(true) else controller?.fire() },
+                    onRelease = { if (weapon.autoFire) controller?.setTriggerHeld(false) },
                 )
             }
         }
@@ -753,23 +753,28 @@ private fun ArLobbyHud(
                         Column(horizontalAlignment = Alignment.End) {
                             val ready = state.linkedPeers >= 1
                             val notReady = state.roomPlayers.count { !it.linked }
-                            MinButton(
+                            FlatTag(
                                 when {
-                                    ready -> "Start"
-                                    state.roomPlayers.size < 2 -> "Waiting for players"
-                                    else -> "Waiting: $notReady scanning"
+                                    ready -> "EVERYONE READY"
+                                    state.roomPlayers.size < 2 -> "WAITING FOR FRIENDS TO JOIN"
+                                    else -> "$notReady STILL SCANNING THE POSTER"
                                 },
-                                { graph.sound.uiTap(); controller.hostStartMatch(gameMode) },
+                                if (ready) Rw.Success else Rw.Amber,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            MinButton(
+                                if (ready) "Start" else "Waiting…",
+                                { graph.sound.uiTap(); controller?.hostStartMatch(gameMode) },
                                 Modifier.width(170.dp), kind = MinButtonKind.PRIMARY, enabled = ready, height = 42.dp, fontSize = 18,
                             )
                             Spacer(Modifier.height(4.dp))
-                            MinButton("Close Room", { graph.sound.uiTap(); controller.stopRoom() }, Modifier.width(170.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                            MinButton("Close Room", { graph.sound.uiTap(); controller?.stopRoom() }, Modifier.width(170.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
                         }
                     } else {
                         Column(horizontalAlignment = Alignment.End) {
                             FlatTag("HOST WILL START THE MATCH", Rw.Muted)
                             Spacer(Modifier.height(4.dp))
-                            MinButton("Leave Room", { graph.sound.uiTap(); controller.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                            MinButton("Leave Room", { graph.sound.uiTap(); controller?.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
                         }
                     }
                 }

@@ -82,7 +82,7 @@ fun ChooseModeScreen(
                 )
                 ModeCard(
                     kind = ModeKind.FFA, title = "FREE FOR ALL", accent = Rw.Signal,
-                    who = "2 to 8 phones  ·  everyone vs everyone",
+                    who = "2 to 8 phones  ·  all vs all",
                     how = "No teams. Shoot anyone you see. First to 15 eliminations wins.",
                     primary = "Host Game" to { gated { onArHost("FREE_FOR_ALL") } },
                     secondary = "Join Game" to { gated { onArJoin("FREE_FOR_ALL") } },
