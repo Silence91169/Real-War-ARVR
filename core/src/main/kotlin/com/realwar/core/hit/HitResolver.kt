@@ -90,6 +90,10 @@ object EvidenceFlags {
     const val BLOCKED_NO_PERSON = 64
     const val BLOCKED_OCCLUDER = 128
     const val TARGET_EXTRAPOLATED = 256
+    /** Camera colour hit: the shooter's phone saw the target's shirt colour under the crosshair. */
+    const val COLOR_ID = 512
+    /** Camera colour hit on the head zone of the person box. */
+    const val COLOR_HEAD = 1024
 }
 
 data class HitResolution(

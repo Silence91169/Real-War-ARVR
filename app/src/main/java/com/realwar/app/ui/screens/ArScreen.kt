@@ -392,7 +392,8 @@ private fun ArHud(
     Box(Modifier.fillMaxSize().background(Rw.Ink)) {
         AndroidView(factory = { controller.glView }, modifier = Modifier.fillMaxSize())
 
-        if (!state.calibrated) {
+        if (state.colorMode && !state.matchRunning) ArColorBanner(state)
+        if (!state.calibrated && !state.colorMode) {
             Box(Modifier.fillMaxSize().background(Color(0x66050709)))
             ArAlignPrompt(state, onAlign = { graph.sound.uiTap(); controller.requestWallAlign() }, onHelp = { graph.sound.uiTap(); showGuide = true })
             val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
@@ -419,7 +420,7 @@ private fun ArHud(
             }
         }
 
-        if (state.calibrated && state.game?.phase != GamePhase.ENDED) ArReticle(state, Modifier.fillMaxSize())
+        if ((state.calibrated || state.colorMode) && state.game?.phase != GamePhase.ENDED) ArReticle(state, Modifier.fillMaxSize())
 
         // Damage flash
         val nowMs = SystemClock.uptimeMillis()
@@ -443,15 +444,16 @@ private fun ArHud(
                         state.phase == "INITIALIZING" -> "STARTING ARCORE…"
                         state.phase == "ERROR" -> "ARCORE ERROR"
                         state.matchRunning -> "MATCH LIVE"
-                        !state.calibrated -> "STEP 1 OF 2 · LINE UP (ALIGN HERE)"
+                        state.colorMode && !state.roomActive -> "CAMERA HITS · HOST OR JOIN A GAME"
+                        !state.calibrated && !state.colorMode -> "STEP 1 OF 2 · LINE UP (ALIGN HERE)"
                         state.roomActive -> if (state.isHost) "STEP 2 OF 2 · WAIT FOR FRIENDS, THEN START" else "STEP 2 OF 2 · WAITING FOR HOST"
                         else -> "STEP 2 OF 2 · HOST OR JOIN A GAME"
                     }
                     Text(statusText, style = MicroTech, color = if (state.phase == "ERROR") Rw.Danger else Rw.Muted, maxLines = 1)
                 }
-                if (state.calibrated) {
+                if (state.calibrated || state.colorMode) {
                     Text(
-                        if (state.resyncRequested) "ARMED…" else "RE-ALIGN", style = MicroTech, color = Rw.TextSoft,
+                        if (state.resyncRequested) "ARMED…" else if (!state.calibrated) "ALIGN (MEDKITS)" else "RE-ALIGN", style = MicroTech, color = Rw.TextSoft,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
                             graph.sound.uiTap()
                             if (state.calibrationAnchor == "wall_align" || state.calibrationAnchor == null) controller.requestWallAlign() else controller.requestResync()
@@ -609,7 +611,7 @@ internal fun ArLobbyHud(
 ) {
     val weapon = graph.settings.weapon
     Box(Modifier.fillMaxSize()) {
-        if (state.calibrated) {
+        if (state.calibrated || state.colorMode) {
             if (graph.settings.showGunInAr) WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
             Box(Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 20.dp, bottom = 14.dp)) {
                 val lobbyReady = state.phase == "ACTIVE" && state.tracking == "TRACKING" && (!state.roomActive || state.roomSynced)
@@ -632,7 +634,8 @@ internal fun ArLobbyHud(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FlatTag(if (isFfa) "FREE FOR ALL  ·  EVERYONE VS EVERYONE" else "TEAMS  ·  ALPHA VS BRAVO", Rw.TextSoft)
                     Spacer(Modifier.weight(1f))
-                    FlatTag(if (state.calibrated) "ALIGNED ✓" else "STEP 1: ALIGN FIRST", if (state.calibrated) Rw.Success else Rw.Signal)
+                    if (state.colorMode) FlatTag("CAMERA HITS ✓ NO LINE-UP", Rw.Success)
+                    else FlatTag(if (state.calibrated) "ALIGNED ✓" else "STEP 1: ALIGN FIRST", if (state.calibrated) Rw.Success else Rw.Signal)
                 }
                 Spacer(Modifier.height(2.dp))
                 val hosting = selectedLink.isHost
@@ -718,8 +721,15 @@ internal fun ArLobbyHud(
                     }
                     FlatTag("${state.roomPlayers.size}/8 PLAYERS", Rw.TextSoft)
                 }
-                state.roomCode?.let { code ->
-                    Text("ROOM CODE  $code", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Rw.Signal, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    state.roomCode?.let { code ->
+                        Text("ROOM CODE  $code", style = MonoM.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Rw.Signal, maxLines = 1)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (state.colorMode) Text(
+                        "CHANGE MY COLOUR ›", style = MicroTech, color = Rw.Cyan,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); controller?.cycleMyColor() }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -727,22 +737,25 @@ internal fun ArLobbyHud(
                         state.roomPlayers.forEachIndexed { i, p ->
                             Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val dot = if (isFfa) Rw.Signal else if (p.team == 0) Rw.TeamAlpha else Rw.TeamBravo
-                                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                                val shirt = state.playerColors[p.id]
+                                if (state.colorMode && shirt != null) Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color(shirt.argb)))
+                                else Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     lobbyPlayerName(p.name, i) + (if (p.isSelf) " (YOU)" else "") + (if (p.isHost) " ★" else ""),
                                     style = MonoM.copy(fontSize = 11.5.sp), color = Rw.Text, modifier = Modifier.width(150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (!isFfa) Text(if (p.team == 0) "ALPHA" else "BRAVO", style = MicroTech, color = dot, modifier = Modifier.width(44.dp))
-                                FlatTag(if (p.linked) "READY ✓" else "NOT ALIGNED YET", if (p.linked) Rw.Success else Rw.Amber)
+                                if (state.colorMode) FlatTag(shirt?.let { "WEARS ${it.label}" } ?: "PICKING…", shirt?.let { Color(it.argb) } ?: Rw.Muted)
+                                else FlatTag(if (p.linked) "READY ✓" else "NOT ALIGNED YET", if (p.linked) Rw.Success else Rw.Amber)
                             }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
                     if (state.isHost) {
                         Column(horizontalAlignment = Alignment.End) {
-                            val ready = state.linkedPeers >= 1
-                            val notReady = state.roomPlayers.count { !it.linked }
+                            val ready = if (state.colorMode) state.roomPlayers.size >= 2 else state.linkedPeers >= 1
+                            val notReady = if (state.colorMode) 0 else state.roomPlayers.count { !it.linked }
                             FlatTag(
                                 when {
                                     ready -> "EVERYONE READY"
@@ -859,7 +872,7 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
     val reloadElapsed = if (reloading && self != null) {
         ((hostNowNs - self.reloadStartHostNs).toFloat() / (self.reloadEndHostNs - self.reloadStartHostNs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val canAct = g.phase == GamePhase.PLAYING && self?.alive == true && state.tracking == "TRACKING" && state.calibrated &&
+    val canAct = g.phase == GamePhase.PLAYING && self?.alive == true && (state.colorMode || (state.tracking == "TRACKING" && state.calibrated)) &&
         state.roomSynced && state.phase == "ACTIVE"
     val canFire = canAct && !reloading && (magSize == 0 || ammoLeft > 0)
     val canPress = canFire
@@ -980,8 +993,8 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
     Column(Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 16.dp, bottom = 12.dp)) {
         state.feed.takeLast(2).forEach { line -> Text(line, style = BodyS.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 15.sp), color = Rw.Text, maxLines = 1) }
         val lockReasons = listOfNotNull(
-            if (!state.calibrated) "poster" else null,
-            if (state.tracking != "TRACKING") "tracking" else null,
+            if (!state.calibrated && !state.colorMode) "line up" else null,
+            if (state.tracking != "TRACKING" && !state.colorMode) "tracking" else null,
             if (!state.roomSynced) "clock sync" else null,
             if (g.phase != GamePhase.PLAYING) "awaiting start" else null,
         )
@@ -1209,5 +1222,31 @@ internal fun BoxScope.ArAlignPrompt(state: ArUiState, onAlign: () -> Unit, onHel
             "Printed Poster A? Just point at it.  ·  HELP", style = MicroTech, color = Rw.Cyan,
             modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = onHelp).padding(horizontal = 6.dp, vertical = 3.dp),
         )
+    }
+}
+
+
+/** Colour-hit mode banner: which colour you wear and how hits work. */
+@Composable
+internal fun BoxScope.ArColorBanner(state: ArUiState) {
+    val mine = state.playerColors[state.localId]
+    Row(
+        Modifier.align(Alignment.TopCenter).padding(top = 52.dp).clip(RwCut).background(Color(0xE60E2B57))
+            .border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mine != null && state.roomActive) {
+            Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(Color(mine.argb)).border(2.dp, Color.White, RoundedCornerShape(5.dp)))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("YOU WEAR ${mine.label}", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
+                Text("Put on something ${mine.label.lowercase()} (shirt, bib or armband). Shoot players by their colour.", style = BodyS.copy(fontSize = 11.sp), color = Rw.TextSoft, maxLines = 1)
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("CAMERA HITS · NO LINE-UP", style = TitleM.copy(fontSize = 15.sp, lineHeight = 17.sp), color = Rw.Text)
+                Text("Every player wears one bright colour. Aim at a person and fire: their colour tells the game who you hit.", style = BodyS.copy(fontSize = 11.sp), color = Rw.TextSoft, maxLines = 1)
+            }
+        }
     }
 }

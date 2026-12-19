@@ -68,6 +68,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit) {
     var haptics by remember { mutableStateOf(graph.settings.hapticsEnabled) }
     var debug by remember { mutableStateOf(graph.settings.debugOverlay) }
     var showGun by remember { mutableStateOf(graph.settings.showGunInAr) }
+    var colorHits by remember { mutableStateOf(graph.settings.colorHits) }
     var detector by remember { mutableStateOf(graph.settings.detectorEnabled) }
     var governor by remember { mutableStateOf(graph.settings.thermalGovernorEnabled) }
     var policy by remember { mutableStateOf(graph.settings.noDetectionPolicy) }
@@ -123,6 +124,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit) {
                     Divider()
                     ToggleRow("Haptics", "Fire pulse, hit confirm, damage pattern", haptics) {
                         haptics = it; graph.settings.hapticsEnabled = it; graph.syncSound()
+                    }
+                    Divider()
+                    ToggleRow("Camera colour hits", "Players wear colours; no line-up needed (host's choice applies)", colorHits) {
+                        colorHits = it; graph.settings.colorHits = it
                     }
                     Divider()
                     ToggleRow("Show gun in AR", "3D gun model over the camera (off = clean view)", showGun) {

@@ -82,6 +82,12 @@ import com.realwar.core.pose.PoseHistoryBuffer
 import com.realwar.core.pose.PoseRecord
 import com.realwar.core.pose.TrackingState
 import com.realwar.core.shared.SharedFrameEstimator
+import com.realwar.core.vision.ColorAssignments
+import com.realwar.core.vision.ColorHitRule
+import com.realwar.core.vision.ColorPlayer
+import com.realwar.core.vision.ShirtColor
+import com.realwar.core.vision.ShirtColorClassifier
+import com.realwar.core.vision.LetterboxTransform
 import com.realwar.core.telemetry.ShotLogRecord
 import com.realwar.core.telemetry.TelemetrySecond
 import com.realwar.core.thermal.ThermalDecision
@@ -199,7 +205,8 @@ class ArController(
     private val detectorLatencies = ArrayDeque<Float>()
     private var lastDetectorSubmitNs = 0L
     /** Detector result bundled with the camera pose captured for that frame (published atomically). */
-    private data class DetectorCapture(val frame: DetectorFrame, val capturePose: Pose?)
+    /** [colors] is aligned with frame.detections: the shirt colour read from each person's torso. */
+    private data class DetectorCapture(val frame: DetectorFrame, val capturePose: Pose?, val colors: List<ShirtColor?> = emptyList())
     @Volatile private var lastDetectorCapture: DetectorCapture? = null
     @Volatile private var lastDetectorLatencyMs: Float? = null
     @Volatile private var detectorBackendName = "—"
@@ -542,6 +549,7 @@ class ArController(
         val now = SystemClock.elapsedRealtimeNanos()
         val r = room
         try { r?.tick(now) } catch (_: Throwable) {}
+        if (r != null && roomIsHost) try { hostColorTick(r, now) } catch (_: Throwable) {}
         if (roomIsHost && matchRunning) {
             val e = gameEngine ?: return
             try {
@@ -668,6 +676,73 @@ class ArController(
             pickupFlashText = title
             pickupFlashAtMs = SystemClock.uptimeMillis()
         }
+    }
+
+    // ------------------------------------------------------------------ colour hits
+
+    /** Host: player id -> shirt colour (broadcast in "colors"). Clients: last map from the host. */
+    @Volatile private var colorByPlayer: Map<Int, ShirtColor> = emptyMap()
+    @Volatile private var colorRequests: Map<Int, ShirtColor> = emptyMap()
+    /** Room hit mode: true = camera colour hits (host's setting, sent to clients). */
+    @Volatile private var roomColorMode: Boolean = true
+    private var lastColorBroadcastNs = 0L
+
+    private fun colorModeActive(): Boolean = if (room == null) settings.colorHits else if (roomIsHost) settings.colorHits else roomColorMode
+
+    /** Back camera images are upside down when the phone is in reverse landscape. */
+    private fun imageHeadAtTop(): Boolean = runCatching {
+        @Suppress("DEPRECATION")
+        val rot = (appContext.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
+        rot != android.view.Surface.ROTATION_270
+    }.getOrDefault(true)
+
+    /** Reads each person's torso colour from the detector's own RGB input (no extra image copy). */
+    private fun readShirtColors(input: FloatArray, crop: RoiCrop, frame: DetectorFrame, headAtTop: Boolean): List<ShirtColor?> {
+        val size = LiteRtPersonDetector.INPUT_SIZE
+        val plane = size * size
+        val lb = LetterboxTransform.forSource(crop.width, crop.height, size)
+        fun toInput(nx: Float, ny: Float): Pair<Float, Float> {
+            val p = crop.sourcePointIntoCrop(nx, ny)
+            return (p.x * crop.width * lb.scale + lb.padX) / size to (p.y * crop.height * lb.scale + lb.padY) / size
+        }
+        return frame.detections.map { d ->
+            if (d.classId != 0) return@map null
+            val t = ShirtColorClassifier.torsoRegion(d.box, headAtTop)
+            val (l, tp) = toInput(t.left, t.top)
+            val (rr, bt) = toInput(t.right, t.bottom)
+            ShirtColorClassifier.classify(size, size, com.realwar.core.math.NormRect(l, tp, rr, bt), { x, y ->
+                val o = y * size + x
+                val r = (input[o] * 255f).toInt().coerceIn(0, 255)
+                val g = (input[plane + o] * 255f).toInt().coerceIn(0, 255)
+                val b = (input[2 * plane + o] * 255f).toInt().coerceIn(0, 255)
+                (r shl 16) or (g shl 8) or b
+            })
+        }
+    }
+
+    /** Host: keep every player on a unique colour and tell everyone (once a second, or on change). */
+    private fun hostColorTick(r: RoomNode, now: Long) {
+        val ids = r.currentRoomState()?.players?.map { it.id } ?: return
+        val next = ColorAssignments.assign(ids, colorByPlayer, colorRequests)
+        colorRequests = emptyMap()
+        val changed = next != colorByPlayer
+        colorByPlayer = next
+        if (changed || now - lastColorBroadcastNs >= 1_000_000_000L) {
+            lastColorBroadcastNs = now
+            r.broadcastControl("colors", mapOf("m" to if (settings.colorHits) "C" else "G", "c" to next.entries.associate { it.key.toString() to it.value.ordinal }))
+            if (changed) mainHandler.post { publishState() }
+        }
+    }
+
+    /** "Change my colour": asks for the next colour nobody else wears. */
+    fun cycleMyColor() {
+        val r = room ?: return
+        val mine = colorByPlayer[r.localId]
+        val want = ColorAssignments.nextFree(mine, colorByPlayer.filterKeys { it != r.localId }.values.toSet()) ?: return
+        if (roomIsHost) colorRequests = colorRequests + (r.localId to want)
+        else r.send(ControlPacket(r.localId, "color_pick", mapOf("c" to want.ordinal)))
+        colorByPlayer = colorByPlayer + (r.localId to want) // optimistic; the host's map wins
+        publishState()
     }
 
     private fun startBeacon(port: Int) {
@@ -866,6 +941,7 @@ class ArController(
     // ------------------------------------------------------------------ firing path
 
     fun fire() {
+        if (colorModeActive()) { fireColor(); return }
         // One immutable frame bundle: camera pose, host-synced frame time and local frame time
         // always belong to the same ARCore frame (no torn read across adjacent frames).
         val frame = latestFrame
@@ -974,6 +1050,116 @@ class ArController(
                 telemetry.logEvent("shot_resolve_error", mapOf("error" to t.message))
             }
         }
+        publishState()
+    }
+
+    /**
+     * Camera colour hit: no poses, no alignment. The person under the crosshair that is nearest
+     * the camera is the one hit, and their shirt colour says which player that is. A dead player,
+     * a teammate or an unknown colour absorbs the shot (never passes damage to someone else), and a
+     * player behind a wall is not in the picture, so they cannot be hit.
+     */
+    private fun fireColor() {
+        val r = room
+        if (r != null && !roomIsHost && !roomSynced) { addFeed("CONNECTING TO HOST…"); publishState(); return }
+        val nowHost = r?.localNowHostSynced() ?: SystemClock.elapsedRealtimeNanos()
+        val snap = gameSnapshot
+        val localId = r?.localId ?: 0
+        val self = snap?.players?.firstOrNull { it.id == (r?.localId ?: 1) }
+        val cooldownNs = (self?.fireCooldownMs ?: snap?.rules?.fireCooldownMs ?: settings.weapon.cooldownMs) * 1_000_000L
+        if (lastLocalFireHostNs != Long.MIN_VALUE && nowHost - lastLocalFireHostNs < cooldownNs) return
+        if (matchRunning && snap != null) {
+            if (snap.phase != GamePhase.PLAYING) { triggerHeld = false; return }
+            if (self != null && !self.alive) { triggerHeld = false; return }
+        }
+        var clientKnownAmmo = -1
+        if (matchRunning && roomIsHost) {
+            val e = gameEngine ?: return
+            if (!e.canFire(localId, nowHost)) {
+                val ps = e.player(localId)
+                if (ps != null && ps.magSize > 0) {
+                    if (ps.reloadEndHostNs != 0L && nowHost < ps.reloadEndHostNs) { triggerHeld = false; addFeed("RELOADING…") }
+                    else if (ps.ammoLeft <= 0) { triggerHeld = false; addFeed("MAG EMPTY — RELOADING") }
+                    publishState()
+                }
+                return
+            }
+        }
+        if (matchRunning && !roomIsHost && r != null && self != null && self.magSize > 0) {
+            if (predictedReloadEndHostNs > nowHost || self.reloadEndHostNs > nowHost) {
+                triggerHeld = false; addFeed("RELOADING…"); publishState(); return
+            }
+            val known = if (predictedAmmoLeft in 0..self.magSize) predictedAmmoLeft else self.ammoLeft
+            if (known <= 0) {
+                triggerHeld = false; r.broadcastControl("reload"); addFeed("MAG EMPTY — RELOADING"); publishState(); return
+            }
+            clientKnownAmmo = known
+        }
+        val seq = ++lastShotSeq
+        lastLocalFireHostNs = nowHost
+        firePulseAtMs = SystemClock.uptimeMillis()
+        sound.fire()
+        val weaponIndex = Weapons.indexOf(settings.weaponId)
+        if (matchRunning && roomIsHost) {
+            if (gameEngine?.tryFire(localId, seq, nowHost) == true) pushGameSnapshotFromEngine()
+        }
+        if (matchRunning && !roomIsHost && r != null) {
+            if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
+                predictedAmmoLeft = clientKnownAmmo - 1
+                if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
+                    predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
+                }
+            }
+            r.send(ShotEventPacket(localId, seq, nowHost, Vec3.ZERO, Vec3.FORWARD, weaponIndex))
+        }
+
+        // What does the camera see under the crosshair right now?
+        val nowUptime = SystemClock.uptimeMillis()
+        val cap = lastDetectorCapture
+        val fresh = cap != null && abs(nowHost - cap.frame.timestampNs) <= 400_000_000L
+        val players = (snap?.players ?: roomState?.players?.map { p ->
+            ArPlayerUi(p.id, p.name, p.team, p.id == r?.hostPlayerId, true, 100, 0, 0, true, p.id == localId)
+        } ?: emptyList()).map { ColorPlayer(it.id, it.team, it.alive, colorByPlayer[it.id]) }
+        val ffa = (snap?.rules?.mode ?: hostGameMode) == "FREE_FOR_ALL"
+        val result = if (!fresh) com.realwar.core.vision.ColorHitResult(null, "CAMERA_BUSY")
+        else {
+            val dets = cap!!.frame.detections
+            val idx = dets.indices.filter { dets[it].classId == 0 }
+            ColorHitRule.resolve(
+                persons = idx.map { dets[it] }, colors = idx.map { cap.colors.getOrNull(it) },
+                aim = NormPoint(0.5f, 0.5f), shooterId = localId, shooterTeam = selfTeamOf(localId),
+                players = players, friendlyFire = ffa || (snap?.rules?.friendlyFire ?: false), headAtTop = imageHeadAtTop(),
+            )
+        }
+        telemetry.logEvent("color_shot", mapOf("seq" to seq, "reason" to result.reason, "target" to result.targetId, "color" to result.color?.label, "head" to result.headshot))
+        val target = result.targetId
+        if (target == null) {
+            val label = when {
+                result.reason == "BLOCKED_BY_DEAD_PLAYER" -> "BLOCKED · ELIMINATED PLAYER"
+                result.reason == "TEAMMATE" -> "TEAMMATE"
+                result.reason == "COLOR_UNCLEAR" -> "COLOUR NOT CLEAR"
+                result.reason.startsWith("NO_PLAYER_WEARS_") -> "NOBODY WEARS ${result.color?.label}"
+                else -> null
+            }
+            marker = label?.let { ArMarker(ArMarkerKind.BLOCKED, nowUptime, it) }
+            publishState()
+            return
+        }
+        var flags = com.realwar.core.hit.EvidenceFlags.COLOR_ID
+        if (result.headshot) flags = flags or com.realwar.core.hit.EvidenceFlags.COLOR_HEAD
+        val cam = latestFrame?.camera ?: CameraModel(Pose.IDENTITY, intrinsics)
+        val shot = ShotRequest(
+            shooterId = localId, shooterTeam = selfTeamOf(localId), shotSeq = seq, frameTimeNs = nowHost,
+            camera = cam, weaponId = weaponIndex, aimPoint = NormPoint(0.5f, 0.5f), detectorFrame = cap?.frame,
+        )
+        val resolution = com.realwar.core.hit.HitResolution(
+            verdict = Verdict.HIT, targetId = target, targetDistanceMeters = null, candidates = emptyList(),
+            detectorVeto = null, depthVeto = null, rayOrigin = Vec3.ZERO, rayDirection = Vec3.FORWARD,
+            evidenceFlags = flags, detectorFrameAgeMs = cap?.let { (nowHost - it.frame.timestampNs) / 1_000_000L },
+            summary = "COLOR_HIT:${result.color?.label}" + if (result.headshot) ":HEADSHOT" else "", headshot = result.headshot,
+        )
+        val policy = settings.hitPolicy(friendlyFire = ffa)
+        onShotResolved(shot, emptyList(), policy, resolution, 0f, 0f, SystemClock.elapsedRealtimeNanos(), nowHost, SystemClock.elapsedRealtimeNanos())
         publishState()
     }
 
@@ -1195,7 +1381,8 @@ class ArController(
                 if (roomIsHost && senderId != local && matchRunning) {
                     handleHostHitClaim(packet, senderId, local, r)
                 }
-                if (packet.targetId == local && senderId != local) performTargetSanity(packet)
+                val colorClaim = (packet.evidenceFlags and com.realwar.core.hit.EvidenceFlags.COLOR_ID) != 0
+                if (packet.targetId == local && senderId != local && !colorClaim) performTargetSanity(packet)
             }
             is HitAckPacket -> {
                 if (packet.targetId == local && packet.accepted) {
@@ -1248,6 +1435,22 @@ class ArController(
                     lastMatchSequenceForSound = snap.matchSequence
                     lastMatchPhaseForSound = snap.phase
                     publishState()
+                }
+                "colors" -> if (!roomIsHost && packet.senderId == r.hostPlayerId) {
+                    roomColorMode = packet.data["m"] != "G"
+                    val m = packet.data["c"] as? Map<*, *>
+                    if (m != null) {
+                        colorByPlayer = m.entries.mapNotNull { (k, v) ->
+                            val id = k.toString().toIntOrNull() ?: return@mapNotNull null
+                            val c = ShirtColor.byOrdinal((v as? Number)?.toInt() ?: -1) ?: return@mapNotNull null
+                            id to c
+                        }.toMap()
+                    }
+                    publishState()
+                }
+                "color_pick" -> if (roomIsHost) {
+                    val c = ShirtColor.byOrdinal((packet.data["c"] as? Number)?.toInt() ?: -1)
+                    if (c != null) colorRequests = colorRequests + (packet.senderId to c)
                 }
                 "pickups" -> if (!roomIsHost && packet.senderId == r.hostPlayerId) {
                     val list = ArGameSnapshot.pickupsFromWire(packet.data)
@@ -1319,7 +1522,9 @@ class ArController(
             authorized = engine.tryFire(senderId, packet.shotSeq, saneFireTime(packet.frameTimeNs, now))
             if (!authorized) rejectReason = "SHOT_NOT_AUTHORIZED"
         }
-        if (authorized) {
+        val colorClaim = (packet.evidenceFlags and com.realwar.core.hit.EvidenceFlags.COLOR_ID) != 0
+        if (authorized && colorClaim && !settings.colorHits) rejectReason = "COLOR_HITS_OFF"
+        if (authorized && !colorClaim) {
             val peers = hostPeersForClaim(senderId, packet.frameTimeNs)
             val policy = settings.hitPolicy(friendlyFire = gameSnapshot?.rules?.friendlyFire ?: false)
             val check = HostClaimVerifier.verify(
@@ -1355,7 +1560,8 @@ class ArController(
         // Distance and head zone come from the HOST's own geometric re-resolution, never the claim.
         val res = engine.applyHit(
             senderId, packet.targetId, packet.shotSeq, now, requireAuthorizedShot = true,
-            distanceMeters = verified?.targetDistanceMeters ?: 0f, headshot = verified?.headshot == true,
+            distanceMeters = verified?.targetDistanceMeters ?: 0f,
+            headshot = if (colorClaim) (packet.evidenceFlags and com.realwar.core.hit.EvidenceFlags.COLOR_HEAD) != 0 else verified?.headshot == true,
         )
         val accepted = res.accepted
         val damage = res.damage
@@ -1577,7 +1783,7 @@ class ArController(
     }
 
     private fun submitDetectorFrame(frame: Frame, frameHostNs: Long, nowElapsed: Long, decision: ThermalDecision, capturePose: Pose?) {
-        if (!settings.detectorEnabled) return
+        if (!settings.detectorEnabled && !colorModeActive()) return
         if (!detectorReady.get() || detectorBusy.get()) return
         val hz = decision.detectorHz.coerceAtLeast(1)
         if (lastDetectorSubmitNs != 0L && nowElapsed - lastDetectorSubmitNs < 1_000_000_000L / hz) return
@@ -1603,6 +1809,7 @@ class ArController(
             runCatching { image.close() }
         }
         if (input == null) { detectorError = "preprocess failed"; return }
+        val headAtTop = imageHeadAtTop()
         detectorBusy.set(true)
         lastDetectorSubmitNs = nowElapsed
         try {
@@ -1617,7 +1824,8 @@ class ArController(
                         )
                         // Publish detections and the capture pose together so the shot alignment
                         // guard never pairs a detection frame with another frame's pose.
-                        lastDetectorCapture = DetectorCapture(frame, capturePose)
+                        val colors = runCatching { readShirtColors(input, crop, frame, headAtTop) }.getOrDefault(emptyList())
+                        lastDetectorCapture = DetectorCapture(frame, capturePose, colors)
                         lastDetectorLatencyMs = res.latencyMs
                         synchronized(detectorLatencies) {
                             detectorLatencies.addLast(res.latencyMs)
@@ -1940,6 +2148,7 @@ class ArController(
                 cooldownFraction = cooldown, feed = feed.toList(), lastVetoSummary = lastVetoSummary,
                 roomCode = code, pickupHint = hint?.first, pickupBearingDeg = hint?.second,
                 pickupFlashAtMs = pickupFlashAtMs, pickupFlashText = pickupFlashText,
+                colorMode = colorModeActive(), playerColors = colorByPlayer,
                 foundRooms = foundRooms.map { ArFoundRoom(it.hostName, it.joinAddress, it.roomCode ?: it.address, it.players, it.maxPlayers, it.phase) },
             )
         }

@@ -19,6 +19,8 @@ import com.realwar.app.ar.ArLinkMode
 import com.realwar.app.ar.ArPlayerUi
 import com.realwar.app.ar.ArUiState
 import com.realwar.app.ui.screens.ArAlignPrompt
+import com.realwar.app.ui.screens.ArColorBanner
+import com.realwar.core.vision.ShirtColor
 import com.realwar.app.ui.screens.ArLobbyHud
 import com.realwar.app.ui.screens.LightHomeShell
 import com.realwar.app.ui.screens.ProfileSheet
@@ -85,11 +87,11 @@ class ScreenPreviewsTest {
     @Test fun howToPlayGuide() {
         graph.settings.posterA4 = false
         compose.setContent { CameraStandIn { ArSetupGuide(graph, onClose = {}) } }
-        compose.onRoot().captureRoboImage(out("02_guide_step1_why"))
+        compose.onRoot().captureRoboImage(out("02_guide_step1_how_hits_work"))
         for (i in 2..5) {
             compose.onNodeWithText("Next", ignoreCase = true).performClick()
             compose.waitForIdle()
-            val n = listOf("", "", "line_up", "poster_optional", "host_join", "play")[i]
+            val n = listOf("", "", "what_to_wear", "host_join", "play", "medkits_optional")[i]
             compose.onRoot().captureRoboImage(out("02_guide_step${i}_$n"))
         }
     }
@@ -157,5 +159,31 @@ class ScreenPreviewsTest {
         graph.settings.careerWins = 3
         compose.setContent { ProfileSheet(graph, onClose = {}) }
         compose.onRoot().captureRoboImage(out("08_profile"))
+    }
+
+    @Test fun colorModeRoom() {
+        val state = ArUiState(
+            phase = "ACTIVE", tracking = "TRACKING", calibrated = false, roomActive = true, isHost = true,
+            roomSynced = true, roomCode = "018 068", linkedPeers = 0, localId = 1, colorMode = true,
+            playerColors = mapOf(1 to ShirtColor.RED, 57 to ShirtColor.BLUE, 120 to ShirtColor.GREEN, 140 to ShirtColor.YELLOW),
+            roomPlayers = listOf(
+                player(1, "ACE", 0, host = true, ready = false, self = true),
+                player(57, "RAVEN", 1, host = false, ready = false, self = false),
+                player(120, "OPERATOR", 0, host = false, ready = false, self = false),
+                player(140, "NOVA", 1, host = false, ready = false, self = false),
+            ),
+        )
+        compose.setContent {
+            CameraStandIn {
+                Box(Modifier.fillMaxSize()) { ArColorBanner(state) }
+                ArLobbyHud(
+                    graph, null, state, "FREE_FOR_ALL", true,
+                    selectedLink = ArLinkMode.UDP_HOST, onSelectLink = {}, hostAddress = "", onHostAddress = {},
+                    portText = "47800", onPortText = {}, permNote = null,
+                    onStartUdp = {}, onStartNearby = {}, onExit = {},
+                )
+            }
+        }
+        compose.onRoot().captureRoboImage(out("09_color_hits_room"))
     }
 }

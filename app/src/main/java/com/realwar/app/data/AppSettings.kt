@@ -82,6 +82,14 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("poster_a4", false)
         set(v) { prefs.edit().putBoolean("poster_a4", v).apply() }
 
+    /**
+     * Camera colour hits (default): each player wears a bright colour, the phone reads the colour
+     * of the person under the crosshair. No lining up needed. Off = pose/geometry hits (needs ALIGN).
+     */
+    var colorHits: Boolean
+        get() = prefs.getBoolean("color_hits", true)
+        set(v) { prefs.edit().putBoolean("color_hits", v).apply() }
+
     /** Show the 3D gun model over the camera in AR modes. Off by default: a clean camera view. */
     var showGunInAr: Boolean
         get() = prefs.getBoolean("show_gun_in_ar", false)

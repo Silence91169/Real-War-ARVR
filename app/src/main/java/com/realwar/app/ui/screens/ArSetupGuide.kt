@@ -51,27 +51,19 @@ private data class GuideStep(val title: String, val lines: List<String>)
 
 private val guideSteps = listOf(
     GuideStep(
-        "WHY LINE UP?",
+        "HOW HITS WORK",
         listOf(
-            "Every phone builds its own private 3D map of the room, starting wherever it was switched on.",
-            "If two phones start in different places, they disagree about where everyone is, and shots miss.",
-            "Lining up from the same spot gives all phones the same starting point. Then, when you aim at a friend, your phone knows where they really stand.",
+            "Every player wears one bright colour. The room gives each player their own colour (tap CHANGE MY COLOUR to swap).",
+            "Aim the + at a person and fire. The camera sees their colour, so the game knows who you hit and takes their health.",
+            "Someone behind a wall can't be seen, so they can't be hit. Shooting an eliminated player never hurts anyone else.",
         ),
     ),
     GuideStep(
-        "LINE UP (NO PRINTING)",
+        "WHAT TO WEAR",
         listOf(
-            "Pick a spot about 2 big steps from a wall (a floor tile or a shoe works) and a mark on that wall (a switch or door handle).",
-            "One at a time: stand on the spot, aim the + at the mark, tap ALIGN HERE.",
-            "If aim feels off later, walk back to the spot, aim at the mark and tap RE-ALIGN.",
-        ),
-    ),
-    GuideStep(
-        "POSTER (OPTIONAL, MORE ACCURATE)",
-        listOf(
-            "Want even better accuracy? Print Poster A and tape it flat on the wall at eye level.",
-            "A3 paper: print at 100% / actual size. A4 paper: choose \"fit to page\" and pick A4 below.",
-            "Then just point the camera at the poster instead of tapping ALIGN HERE. Poster B is only for big halls.",
+            "A solid, bright colour on your chest: a T-shirt, a sports bib or a wide armband. Red, blue, green, yellow, purple, pink, cyan or orange.",
+            "Two players must never wear the same colour. Black, white, grey and skin are ignored.",
+            "Play in good light. Aim at the body (chest); the top of the head counts as a headshot.",
         ),
     ),
     GuideStep(
@@ -79,15 +71,23 @@ private val guideSteps = listOf(
         listOf(
             "Everyone connects to the same Wi-Fi, or to the host's phone hotspot.",
             "One phone taps HOST GAME. The others tap JOIN GAME, then tap the room that appears (or type the 6-digit code).",
-            "When every player shows READY (lined up), the host taps START.",
+            "Check everyone's colour in the list, put it on, and the host taps START.",
         ),
     ),
     GuideStep(
         "PLAY",
         listOf(
-            "Walk around the real room: where you stand is where you are in the game.",
-            "Aim the crosshair at a player and fire. Headshots do extra damage. Dead players block shots and can't be hit.",
-            "Walk onto a medkit (+50 HP) or ammo crate (+2 magazines). The compass points to the nearest one.",
+            "Hold FIRE to keep shooting. Reload when the magazine is empty.",
+            "You come back 3 seconds after being eliminated, with a 2-second shield.",
+            "Most eliminations wins. Your rank goes up with every elimination.",
+        ),
+    ),
+    GuideStep(
+        "MEDKITS AND AMMO (OPTIONAL)",
+        listOf(
+            "Medkits and ammo crates sit on the floor in front of one wall. To see and grab them, every phone lines up once:",
+            "stand on the same spot 2 steps from the wall, aim the + at the same mark (a switch) and tap ALIGN at the top.",
+            "Or print Poster A, tape it on that wall at eye level and point at it. A3: print at 100%. A4: \"fit to page\" and pick A4 below.",
         ),
     ),
 )
@@ -119,7 +119,7 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                 .clip(RwCut).background(Rw.Panel).border(1.dp, Rw.Line, RwCut).padding(18.dp),
         ) {
             // Left: poster preview + share buttons (only on the optional-poster step)
-            if (step == 2) Column(Modifier.width(150.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (step == 4) Column(Modifier.width(150.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (poster != null) {
                     Image(
                         poster, contentDescription = "Poster A",
@@ -140,7 +140,7 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                         ?.let { ShareUtil.shareFile(context, it, "application/pdf", "Print Real War Poster B") }
                 }, Modifier.fillMaxWidth(), kind = MinButtonKind.GHOST, height = 30.dp, fontSize = 11)
             }
-            if (step == 2) Spacer(Modifier.width(18.dp))
+            if (step == 4) Spacer(Modifier.width(18.dp))
             // Right: the current step
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,7 +162,7 @@ fun ArSetupGuide(graph: AppGraph, onClose: () -> Unit, onPaperChanged: (() -> Un
                         Text(line, style = BodyS.copy(fontSize = 13.5.sp, lineHeight = 18.sp), color = Rw.TextSoft)
                     }
                 }
-                if (step == 2) {
+                if (step == 4) {
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("I PRINTED ON", style = BodyS.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Rw.Muted)

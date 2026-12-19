@@ -265,4 +265,8 @@ data class ArUiState(
     val pickupFlashAtMs: Long = 0L,
     val pickupFlashText: String? = null,
     val foundRooms: List<ArFoundRoom> = emptyList(),
+    /** Camera colour hits are on (no line-up needed). */
+    val colorMode: Boolean = false,
+    /** Player id -> the colour that player wears. */
+    val playerColors: Map<Int, com.realwar.core.vision.ShirtColor> = emptyMap(),
 )
