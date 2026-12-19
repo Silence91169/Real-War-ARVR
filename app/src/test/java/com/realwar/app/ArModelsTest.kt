@@ -220,9 +220,10 @@ class ArModelsTest {
         assertEquals(150L, mk.aimMs)
         assertEquals(200L, raptor.aimMs)
         assertEquals(110L, hornet.aimMs)
-        assertTrue("HORNET-9 is the full-auto weapon", hornet.autoFire)
-        assertFalse(mk.autoFire)
-        assertFalse(raptor.autoFire)
+        // Every gun is hold-to-fire (keeps firing at its own rate while FIRE is held).
+        assertTrue(Weapons.all.all { it.autoFire })
+        // The default rifle fires like a full-auto M4: about 750 rounds per minute.
+        assertEquals(80L, Weapons.byId("ar556").cooldownMs)
         assertEquals(1.00f, mk.recoilScale, 0.001f)
         assertEquals(1.20f, raptor.recoilScale, 0.001f)
         assertEquals(0.60f, hornet.recoilScale, 0.001f)

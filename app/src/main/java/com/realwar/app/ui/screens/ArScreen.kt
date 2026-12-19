@@ -394,34 +394,7 @@ private fun ArHud(
 
         if (!state.calibrated) {
             Box(Modifier.fillMaxSize().background(Color(0x66050709)))
-            // Alignment: no-print "stand on the spot and aim at the mark", or scan Poster A.
-            Box(Modifier.align(Alignment.Center).offset(y = (-38).dp).size(34.dp)) {
-                Box(Modifier.align(Alignment.Center).width(34.dp).height(2.dp).background(Rw.Signal))
-                Box(Modifier.align(Alignment.Center).width(2.dp).height(34.dp).background(Rw.Signal))
-            }
-            Column(
-                Modifier.align(Alignment.TopCenter).padding(top = 56.dp).width(430.dp)
-                    .clip(RwCut).background(Color(0xE60E2B57)).border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("LINE UP WITH YOUR FRIENDS", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
-                Text(
-                    "Everyone stands on the same spot, 2 steps from a wall, and aims the + at the same mark (a switch or door handle). Then tap ALIGN HERE.",
-                    style = BodyS.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Rw.TextSoft,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-            Column(Modifier.align(Alignment.Center).offset(y = 46.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                MinButton(
-                    "Align here", { graph.sound.uiTap(); controller.requestWallAlign() },
-                    Modifier.width(190.dp), kind = MinButtonKind.PRIMARY, height = 42.dp, fontSize = 18,
-                    enabled = state.tracking == "TRACKING",
-                )
-                Text(
-                    "Printed Poster A? Just point at it.  ·  HELP", style = MicroTech, color = Rw.Cyan,
-                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); showGuide = true }.padding(horizontal = 6.dp, vertical = 3.dp),
-                )
-            }
+            ArAlignPrompt(state, onAlign = { graph.sound.uiTap(); controller.requestWallAlign() }, onHelp = { graph.sound.uiTap(); showGuide = true })
             val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
             if (lowLight) {
                 Row(
@@ -1204,3 +1177,37 @@ private fun formatClockMs(ms: Long): String {
 /** Shows "PLAYER 2" instead of the generic default callsign, so rows are easy to tell apart. */
 internal fun lobbyPlayerName(name: String, index: Int): String =
     if (name.isBlank() || name.equals("OPERATOR", ignoreCase = true)) "PLAYER ${index + 1}" else name
+
+
+/** No-print line-up prompt shown until this phone is aligned (or sees Poster A). */
+@Composable
+internal fun BoxScope.ArAlignPrompt(state: ArUiState, onAlign: () -> Unit, onHelp: () -> Unit) {
+    // Alignment: no-print "stand on the spot and aim at the mark", or scan Poster A.
+    Box(Modifier.align(Alignment.Center).size(34.dp)) { // exact screen centre = camera aim
+        Box(Modifier.align(Alignment.Center).width(34.dp).height(2.dp).background(Rw.Signal))
+        Box(Modifier.align(Alignment.Center).width(2.dp).height(34.dp).background(Rw.Signal))
+    }
+    Column(
+        Modifier.align(Alignment.TopCenter).padding(top = 56.dp).width(430.dp)
+            .clip(RwCut).background(Color(0xE60E2B57)).border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("LINE UP WITH YOUR FRIENDS", style = TitleM.copy(fontSize = 16.sp, lineHeight = 18.sp), color = Rw.Text)
+        Text(
+            "Everyone stands on the same spot, 2 steps from a wall, and aims the + at the same mark (a switch or door handle). Then tap ALIGN HERE.",
+            style = BodyS.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Rw.TextSoft,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+    Column(Modifier.align(Alignment.Center).offset(y = 82.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        MinButton(
+            "Align here", onAlign,
+            Modifier.width(190.dp), kind = MinButtonKind.PRIMARY, height = 42.dp, fontSize = 18,
+            enabled = state.tracking == "TRACKING",
+        )
+        Text(
+            "Printed Poster A? Just point at it.  ·  HELP", style = MicroTech, color = Rw.Cyan,
+            modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = onHelp).padding(horizontal = 6.dp, vertical = 3.dp),
+        )
+    }
+}

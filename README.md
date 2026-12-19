@@ -17,6 +17,11 @@ Source of truth: [`docs/LIGHTS_WAR_AR_SPEC.md`](docs/LIGHTS_WAR_AR_SPEC.md) (cop
 - **Spare ammo:** you spawn with 3 spare magazines; the HUD shows `magazine / spare`. Run dry and you need an ammo crate.
 - **Room codes:** the host sees a 6-digit code; friends type it (older letter codes and IPs still work). Up to 8 players on the same Wi-Fi or hotspot.
 - **Match report:** K/D, accuracy, damage dealt and taken, best streak, medkits and ammo packs, plus full 8-player standings.
+- **No printing needed:** everyone stands on the same spot, aims the + at the same wall mark and taps ALIGN HERE. The printed poster is now optional (more accurate). Also fixed: ARCore's image axes (+Y = image normal) are now converted to the poster frame (+Y up), so poster-calibrated players stand upright in the shared frame.
+- **Rapid fire:** every gun keeps firing while FIRE is held, at its own rate. The AR-556 is the default and fires about 750 rounds a minute.
+- **Clean AR view:** the 3D gun model is hidden in AR by default (Settings > Show gun in AR).
+- **Profile:** name, region and a rank (RECRUIT to GENERAL) earned from lifetime eliminations, shown on Home.
+- **Screen previews without a phone:** `./gradlew :app:testDebugUnitTest --tests '*ScreenPreviewsTest*'` writes PNGs to `app/build/previews/` (Robolectric + Roborazzi).
 - **Simple lobby:** just HOST GAME and JOIN GAME (Wi-Fi by default, with a "No Wi-Fi?" link for direct phone-to-phone mode). Room codes are 6 digits, e.g. `018 068` (last two parts of the host's Wi-Fi address; the joiner's phone fills in the rest).
 - **How to play guide:** shown the first time you open Choose Mode, and from HELP in the AR lobby. It walks through printing Poster A (A3, or A4 with "fit to page"), mounting it, scanning, hosting/joining and playing. Poster B is optional.
 - **Home-room arena:** medkits and ammo crates now sit within about 1.3 m sideways and 3.4 m out from Poster A.

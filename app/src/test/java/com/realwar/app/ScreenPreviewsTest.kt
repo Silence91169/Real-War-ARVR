@@ -18,7 +18,10 @@ import com.realwar.app.ar.ArFoundRoom
 import com.realwar.app.ar.ArLinkMode
 import com.realwar.app.ar.ArPlayerUi
 import com.realwar.app.ar.ArUiState
+import com.realwar.app.ui.screens.ArAlignPrompt
 import com.realwar.app.ui.screens.ArLobbyHud
+import com.realwar.app.ui.screens.LightHomeShell
+import com.realwar.app.ui.screens.ProfileSheet
 import com.realwar.app.ui.screens.ArSetupGuide
 import com.realwar.app.ui.screens.ChooseModeScreen
 import org.junit.Rule
@@ -132,4 +135,27 @@ class ScreenPreviewsTest {
         ),
         ArLinkMode.UDP_HOST, ffa = false,
     )
+
+    @Test fun alignPrompt() {
+        compose.setContent { CameraStandIn { Box(Modifier.fillMaxSize()) { ArAlignPrompt(ArUiState(phase = "ACTIVE", tracking = "TRACKING"), {}, {}) } } }
+        compose.onRoot().captureRoboImage(out("00_align_here_no_print"))
+    }
+
+    @Test fun homeWithProfileChip() {
+        graph.settings.callsign = "ACE"
+        graph.settings.region = "North India"
+        graph.settings.careerKills = 42
+        compose.setContent { LightHomeShell(graph, onPlay = {}, onGuide = {}, onSettings = {}, onNetworkLab = {}, onDeviceCheck = {}) }
+        compose.onRoot().captureRoboImage(out("07_home_profile_chip"))
+    }
+
+    @Test fun profileSheet() {
+        graph.settings.callsign = "ACE"
+        graph.settings.region = "North India"
+        graph.settings.careerKills = 42
+        graph.settings.careerMatches = 9
+        graph.settings.careerWins = 3
+        compose.setContent { ProfileSheet(graph, onClose = {}) }
+        compose.onRoot().captureRoboImage(out("08_profile"))
+    }
 }

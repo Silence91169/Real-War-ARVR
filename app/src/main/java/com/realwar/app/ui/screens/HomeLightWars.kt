@@ -99,12 +99,15 @@ fun LightHomeShell(
 ) {
     var tab by remember { mutableStateOf(HomeTab.HOME) }
     var menuOpen by remember { mutableStateOf(false) }
+    var profileOpen by remember { mutableStateOf(false) }
+    var profileVersion by remember { mutableStateOf(0) }
     val lines = graph.telemetry.totalLinesLogged()
     RwBackdrop {
         Column(Modifier.fillMaxSize()) {
             LightTopBar(
                 active = tab.label,
                 callsign = graph.settings.callsign,
+                profile = { ProfileChip(graph, profileVersion, onClick = { graph.sound.uiTap(); profileOpen = true }) },
                 onHome = { tab = HomeTab.HOME },
                 onArmory = { tab = HomeTab.ARMORY },
                 onRankings = { tab = HomeTab.RANKINGS },
@@ -125,6 +128,7 @@ fun LightHomeShell(
                 }
             }
         }
+        if (profileOpen) ProfileSheet(graph, onClose = { profileOpen = false; profileVersion++ })
         if (menuOpen) {
             HomeMenuSheet(
                 lines = lines,
@@ -142,6 +146,7 @@ fun LightHomeShell(
 private fun LightTopBar(
     active: String,
     callsign: String,
+    profile: @Composable () -> Unit,
     onHome: () -> Unit,
     onArmory: () -> Unit,
     onRankings: () -> Unit,
@@ -152,8 +157,10 @@ private fun LightTopBar(
             Modifier.fillMaxWidth().displayCutoutPadding().height(52.dp).padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(Modifier.size(28.dp))
+                Spacer(Modifier.width(10.dp))
+                profile()
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf(

@@ -1152,8 +1152,20 @@ class ArController(
         val now = SystemClock.elapsedRealtimeNanos()
         val snap = snapshotToUi(e.snapshot(now))
         gameSnapshot = snap
+        recordCareerIfEnded(snap)
         lastGameBroadcastNs = now
         broadcastGameState(snap)
+    }
+
+    @Volatile private var careerRecordedSeq = -1
+
+    /** Adds this phone's kills to the profile rank once per finished match. */
+    private fun recordCareerIfEnded(snap: ArGameSnapshot) {
+        if (snap.phase != GamePhase.ENDED || careerRecordedSeq == snap.matchSequence) return
+        careerRecordedSeq = snap.matchSequence
+        val me = snap.players.firstOrNull { it.isSelf } ?: return
+        val won = snap.winnerPlayerId == me.id || (snap.winnerTeam != null && snap.winnerTeam == me.team)
+        runCatching { settings.recordCareerMatch(me.kills, won) }
     }
 
     private fun nameOf(id: Int): String =
@@ -1220,6 +1232,7 @@ class ArController(
                     val prevRunning = matchRunning
                     val prev = gameSnapshot
                     gameSnapshot = snap
+                    recordCareerIfEnded(snap)
                     predictedAmmoLeft = -1
                     predictedReloadEndHostNs = 0L
                     matchRunning = true

@@ -121,7 +121,34 @@ class AppSettings(context: Context) {
             prefs.edit().putString("best_runs", MiniJson.stringify(json)).apply()
         }
 
+    /** Player region shown on the profile (empty = not set). */
+    var region: String
+        get() = prefs.getString("region", "").orEmpty()
+        set(v) { prefs.edit().putString("region", v.take(24)).apply() }
+
+    /** Lifetime eliminations across Solo, Drone Solo and AR matches (drives the rank). */
+    var careerKills: Int
+        get() = prefs.getInt("career_kills", -1).let { if (it < 0) bestRuns.sumOf { r -> r.kills } else it }
+        set(v) { prefs.edit().putInt("career_kills", v.coerceAtLeast(0)).apply() }
+
+    var careerMatches: Int
+        get() = prefs.getInt("career_matches", -1).let { if (it < 0) bestRuns.size else it }
+        set(v) { prefs.edit().putInt("career_matches", v.coerceAtLeast(0)).apply() }
+
+    var careerWins: Int
+        get() = prefs.getInt("career_wins", 0)
+        set(v) { prefs.edit().putInt("career_wins", v.coerceAtLeast(0)).apply() }
+
+    fun recordCareerMatch(kills: Int, won: Boolean) {
+        careerKills = careerKills + kills.coerceAtLeast(0)
+        careerMatches = careerMatches + 1
+        if (won) careerWins = careerWins + 1
+    }
+
+    val rank: PlayerRank get() = PlayerRank.forKills(careerKills)
+
     fun recordSoloRun(run: SoloRunRecord) {
+        recordCareerMatch(run.kills, won = false)
         bestRuns = (bestRuns + run).sortedWith(compareByDescending<SoloRunRecord> { it.kills }.thenByDescending { it.accuracy }).take(10)
     }
 
