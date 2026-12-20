@@ -249,6 +249,7 @@ class ArController(
     @Volatile private var selfLastSeenHostNs = 0L
 
     // Room / match
+    @Volatile private var externalSession: ArRoomSession? = null
     @Volatile private var transport: Transport? = null
     @Volatile private var room: RoomNode? = null
     @Volatile private var linkMode: ArLinkMode? = null
@@ -406,7 +407,11 @@ class ArController(
             destroyed = true
             glView.onPause()
             stopTickerLocked()
-            stopRoomInternal()
+            if (externalSession != null) {
+                detachRoomSessionLocked(keepAlive = true)
+            } else {
+                stopRoomInternal()
+            }
             stopLanScan()
             runCatching { session?.close() }
             session = null
@@ -568,7 +573,59 @@ class ArController(
     }
 
     @Synchronized
+    fun attachRoomSession(session: ArRoomSession) {
+        val node = session.room ?: return
+        val t = session.transport ?: return
+        val mode = session.linkMode ?: return
+        if (externalSession === session && room === node) return
+        stopRoomInternal()
+        externalSession = session
+        session.setAttachedToAr(true)
+        transport = t
+        room = node
+        linkMode = mode
+        roomIsHost = mode.isHost
+        roomSynced = if (mode.isHost) true else node.isSynced
+        roomState = node.currentRoomState()
+        clockState = node.clockState()
+        hostGameMode = session.gameMode
+        peerWeaponIds.clear()
+        peerWeaponIds.putAll(session.peerWeaponIds)
+        announcedLoadout = null
+        node.addListener(roomListener)
+        publishState()
+    }
+
+    private fun detachRoomSessionLocked(keepAlive: Boolean) {
+        val ext = externalSession
+        val r = room
+        externalSession = null
+        if (ext == null) {
+            if (!keepAlive) stopRoomInternal()
+            return
+        }
+        runCatching { r?.removeListener(roomListener) }
+        if (keepAlive) {
+            if (roomIsHost && matchRunning) {
+                runCatching { r?.hostSetMatchRunning(false); r?.broadcastControl("match_closed", emptyMap()) }
+            }
+            room = null
+            transport = null
+            matchRunning = false
+            gameEngine = null
+            gameSnapshot = null
+            ext.setAttachedToAr(false)
+        } else {
+            room = null
+            transport = null
+            stopRoomInternal()
+            ext.stop()
+        }
+    }
+
+    @Synchronized
     fun startRoom(mode: ArLinkMode, hostAddress: String = "", port: Int = settings.hostPort) {
+        externalSession?.let { detachRoomSessionLocked(keepAlive = false) }
         stopRoomInternal()
         linkMode = mode
         roomIsHost = mode.isHost
@@ -636,7 +693,10 @@ class ArController(
     }
 
     fun stopRoom() {
-        synchronized(lifecycleLock) { stopRoomInternal() }
+        synchronized(lifecycleLock) {
+            if (externalSession != null) detachRoomSessionLocked(keepAlive = false)
+            else stopRoomInternal()
+        }
         publishState()
     }
 
@@ -788,7 +848,22 @@ class ArController(
 
     fun requestResync() {
         resyncRequested = true
-        addFeed("RE-SYNC ARMED — LOOK AT POSTER A OR B")
+        addFeed("Look at Poster A to re-sync")
+        publishState()
+    }
+
+    /**
+     * Quick start calibration (no printed poster needed): sets the current camera pose as the
+     * shared arena origin so two players standing together can start playing immediately.
+     */
+    fun calibrateHere() {
+        val pose = latestFrame?.camera?.pose ?: Pose.IDENTITY
+        val now = SystemClock.elapsedRealtimeNanos()
+        sharedFrame.observe("poster_main", pose, now, resync = true)
+        resyncRequested = false
+        sound.uiTap()
+        telemetry.logEvent("ar_quick_calibrate", mapOf("hadFrame" to (latestFrame != null), "tracking" to trackingStateName))
+        addFeed("Start spot set")
         publishState()
     }
 
@@ -946,7 +1021,7 @@ class ArController(
         // always belong to the same ARCore frame (no torn read across adjacent frames).
         val frame = latestFrame
         val cam = frame?.camera
-        if (cam == null || trackingStateName != "TRACKING") { addFeed("WAIT FOR TRACKING + POSTER CALIBRATION"); publishState(); return }
+        if (cam == null || trackingStateName != "TRACKING") { addFeed("Move phone gently to detect room"); publishState(); return }
         val frameHost = frame.hostNs
         val localFrameAtTrigger = frame.localNs
         if (frameHost <= 0L) return
@@ -1923,7 +1998,6 @@ class ArController(
         thermalDecision = decision
         if (decision.cooling && !lastCooling) {
             sound.coolingAlert()
-            addFeed("THERMAL: ${decision.label} · detector ${decision.detectorHz} Hz")
             telemetry.logEvent("thermal_cooling_engaged", mapOf("label" to decision.label, "status" to status.name, "headroom" to headroom, "detectorHz" to decision.detectorHz, "crop" to decision.detectorCropSide, "depthEveryN" to decision.depthSampleEveryN, "poseHz" to decision.poseRateHz))
         }
         lastCooling = decision.cooling

@@ -28,33 +28,41 @@ TEX = {}
 
 def textures():
     if not TEX:
-        TEX['detail_base'] = forge.make_detail_base(256)
-        TEX['detail_mr'] = forge.make_detail_mr(256)
-        TEX['carbon_base'] = forge.make_carbon(128)
+        TEX['detail_base'] = forge.make_detail_base(512)
+        TEX['detail_mr'] = forge.make_detail_mr(512)
+        TEX['metal_normal'] = forge.make_metal_normal(512)
+        TEX['polymer_normal'] = forge.make_polymer_normal(256)
+        TEX['rubber_normal'] = forge.make_rubber_normal(256)
+        TEX['carbon_base'] = forge.make_carbon(256)
+        TEX['carbon_normal'] = forge.make_carbon_normal(256)
     return TEX
 
 
 def materials():
     M = {}
 
-    def add(name, hexcol, metallic, rough, tex=True, **kw):
+    def add(name, hexcol, metallic, rough, tex=True, normal=None, normal_scale=1.0, **kw):
         d = dict(baseColorFactor=srgb(hexcol), metallic=metallic, roughness=rough)
         if tex:
             d['baseColorTexture'] = 'detail_base'
             d['metalRoughTexture'] = 'detail_mr'
+        if normal:
+            d['normalTexture'] = normal
+            d['normalScale'] = normal_scale
         d.update(kw)
         M[name] = d
 
-    add('graphite', '#404955', 0.22, 0.54)                     # carbon-slate polymer body
-    add('carbon', '#ffffff', 0.20, 0.42, tex=False, baseColorTexture='carbon_base', metalRoughTexture='detail_mr')
-    add('anodized', '#4d5766', 0.85, 0.35)                     # hard-anodised gunmetal rails / fittings
-    add('anodized_dark', '#313742', 0.80, 0.36)                # recessed dark gunmetal
-    add('steel', '#cfc9ba', 1.00, 0.26)                        # bone-bright brushed steel
-    add('steel_dark', '#6a727e', 1.00, 0.30)                   # nitrided barrel steel
-    add('rubber', '#1b1d21', 0.00, 0.86)                       # grips / pads / seals
-    add('bone', '#d6d0c2', 0.16, 0.46)                         # bone composite panels (RAPTOR)
-    add('ember_anodized', '#ff6b19', 0.42, 0.38)               # ember accent trim
-    add('ember_deep', '#c24b0d', 0.55, 0.40)                   # deeper ember trim (secondary)
+    add('graphite', '#38414d', 0.14, 0.64, normal='polymer_normal', normal_scale=0.65)
+    add('carbon', '#ffffff', 0.24, 0.38, tex=False, normal='carbon_normal', normal_scale=0.85,
+        baseColorTexture='carbon_base', metalRoughTexture='detail_mr')
+    add('anodized', '#4b5563', 0.90, 0.34, normal='metal_normal', normal_scale=0.55)
+    add('anodized_dark', '#2d333d', 0.86, 0.38, normal='metal_normal', normal_scale=0.50)
+    add('steel', '#d4d0c5', 1.00, 0.24, normal='metal_normal', normal_scale=0.45)
+    add('steel_dark', '#646d79', 1.00, 0.28, normal='metal_normal', normal_scale=0.50)
+    add('rubber', '#1b1d22', 0.00, 0.90, normal='rubber_normal', normal_scale=0.95)
+    add('bone', '#d8d3c6', 0.12, 0.52, normal='polymer_normal', normal_scale=0.45)
+    add('ember_anodized', '#ff6b19', 0.48, 0.36, normal='metal_normal', normal_scale=0.45)
+    add('ember_deep', '#c24b0d', 0.58, 0.38, normal='metal_normal', normal_scale=0.45)
     add('ember_glow', '#ff7a2c', 0.00, 0.45, tex=False,
         emissiveFactor=[1.0, 0.30, 0.048], emissiveStrength=2.3)
     add('ember_glow_soft', '#ff7a2c', 0.00, 0.50, tex=False,
@@ -64,8 +72,8 @@ def materials():
     add('lens_dark', '#0a1219', 0.00, 0.09, tex=False)
     add('lens_eye', '#0a1118', 0.00, 0.04, tex=False,
         emissiveFactor=[1.0, 0.30, 0.055], emissiveStrength=0.5)     # drone sensor eye
-    add('blade', '#ffffff', 0.20, 0.42, tex=False, baseColorTexture='carbon_base',
-        metalRoughTexture='detail_mr')                               # rotor blades (carbon)
+    add('blade', '#ffffff', 0.22, 0.40, tex=False, normal='carbon_normal', normal_scale=0.75,
+        baseColorTexture='carbon_base', metalRoughTexture='detail_mr')
     return M
 
 
@@ -85,6 +93,11 @@ def materials_realistic():
         if tex:
             d['baseColorTexture'] = 'detail_base'
             d['metalRoughTexture'] = 'detail_mr'
+        # Keep the surface normal maps (machining, polymer stipple, rubber grain) from materials().
+        prev = M.get(name, {})
+        if 'normalTexture' in prev:
+            d['normalTexture'] = prev['normalTexture']
+            d['normalScale'] = prev.get('normalScale', 1.0)
         d.update(kw)
         M[name] = d
 

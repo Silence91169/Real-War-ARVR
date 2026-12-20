@@ -47,8 +47,8 @@ import com.realwar.app.ui.theme.Rw
 import com.realwar.app.ui.theme.RwCut
 
 /**
- * UI v3 Choose Mode: 3 flat carbon cards (art + title + one line, no boxes/brackets); TEAMS
- * carries the only nested actions (CREATE ROOM ember primary + JOIN ROOM ghost).
+ * Choose Mode: 3 vibrant cards; both FREE FOR ALL and TEAMS offer explicit CREATE and JOIN
+ * actions so players can host or join either AR multiplayer mode directly.
  */
 @Composable
 fun ChooseModeScreen(

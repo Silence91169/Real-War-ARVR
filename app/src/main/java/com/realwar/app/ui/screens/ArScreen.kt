@@ -84,6 +84,8 @@ import com.realwar.app.ar.ArFoundRoom
 import com.realwar.app.ar.ArLinkMode
 import com.realwar.app.ar.ArMarkerKind
 import com.realwar.app.ar.ArPlayerUi
+import com.realwar.app.ar.ArRoomSession
+import com.realwar.app.ar.arNearbyPermissions
 import com.realwar.app.ar.ArUiState
 import com.realwar.app.ui.components.IconKind
 import com.realwar.app.ui.components.EmberField
@@ -154,21 +156,15 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun arNearbyPermissions(): Array<String> = when {
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(
-        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_ADVERTISE,
-        Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
-    )
-    Build.VERSION.SDK_INT >= 31 -> arrayOf(
-        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
-    )
-    else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-}
-
 @Composable
-fun ArScreen(graph: AppGraph, initialGameMode: String = "TEAM_DEATHMATCH", preferHost: Boolean = true, onExit: () -> Unit) {
+fun ArScreen(
+    graph: AppGraph,
+    initialGameMode: String = "TEAM_DEATHMATCH",
+    preferHost: Boolean = true,
+    session: ArRoomSession? = null,
+    onBackToLobby: (() -> Unit)? = null,
+    onExit: () -> Unit,
+) {
     val context = LocalContext.current
     val activity = context.findActivity()
     var cameraGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -316,7 +312,8 @@ fun ArScreen(graph: AppGraph, initialGameMode: String = "TEAM_DEATHMATCH", prefe
             val controller = remember { ArController(context, graph) }
             val state by controller.state.collectAsState()
             val owner = LocalLifecycleOwner.current
-            DisposableEffect(owner, controller) {
+            DisposableEffect(owner, controller, session) {
+                if (session != null) controller.attachRoomSession(session)
                 val obs = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> controller.resume()
@@ -331,7 +328,11 @@ fun ArScreen(graph: AppGraph, initialGameMode: String = "TEAM_DEATHMATCH", prefe
                     controller.destroy()
                 }
             }
-            ArHud(graph = graph, controller = controller, state = state, initialGameMode = initialGameMode, preferHost = preferHost, onExit = onExit)
+            ArHud(
+                graph = graph, controller = controller, state = state,
+                initialGameMode = initialGameMode, preferHost = preferHost,
+                onBackToLobby = onBackToLobby, onExit = onExit,
+            )
         }
     }
 }
@@ -343,6 +344,7 @@ private fun ArHud(
     state: ArUiState,
     initialGameMode: String,
     preferHost: Boolean,
+    onBackToLobby: (() -> Unit)? = null,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -532,6 +534,7 @@ private fun ArHud(
                     if (missing.isEmpty()) controller.startRoom(selectedLink, hostAddress.trim(), portText.toIntOrNull() ?: 47800)
                     else { pendingNearby = selectedLink; nearbyLauncher.launch(missing.toTypedArray()) }
                 },
+                onBackToLobby = onBackToLobby,
                 onExit = onExit,
             )
         }
@@ -565,16 +568,23 @@ private fun ArHud(
         if (exitConfirm) {
             EmberSheet(Modifier.width(440.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (state.matchRunning) "LEAVE LIVE MATCH?" else "LEAVE AR SESSION?", style = DisplayL.copy(fontSize = 26.sp, lineHeight = 27.sp), color = Rw.Text)
+                    Text(
+                        if (state.matchRunning) "LEAVE LIVE MATCH?" else if (onBackToLobby != null) "RETURN TO LOBBY?" else "LEAVE AR SESSION?",
+                        style = DisplayL.copy(fontSize = 26.sp, lineHeight = 27.sp), color = Rw.Text,
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         if (state.matchRunning) "Leaving aborts this phone's view of the match. The room closes if you are host. Session logs stay saved."
+                        else if (onBackToLobby != null) "Your room connection stays active so you can check Ready status and relaunch AR anytime."
                         else "The AR session, camera and any open room will be closed. Logs stay on this phone.",
                         style = BodyS.copy(fontSize = 13.5.sp), color = Rw.Muted, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MinButton("Stay", { exitConfirm = false }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.GHOST, height = 44.dp, fontSize = 17)
+                        if (onBackToLobby != null && !state.matchRunning) {
+                            MinButton("Lobby", { graph.sound.uiTap(); exitConfirm = false; onBackToLobby() }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.GHOST, height = 44.dp, fontSize = 17)
+                        }
                         MinButton("Leave", { graph.sound.uiTap(); controller.stopRoom(); onExit() }, Modifier.weight(1f).fillMaxHeight(), kind = MinButtonKind.DANGER, height = 44.dp, fontSize = 17)
                     }
                 }
@@ -607,7 +617,9 @@ internal fun ArLobbyHud(
     graph: AppGraph, controller: ArController?, state: ArUiState, gameMode: String, isFfa: Boolean,
     selectedLink: ArLinkMode, onSelectLink: (ArLinkMode) -> Unit,
     hostAddress: String, onHostAddress: (String) -> Unit, portText: String, onPortText: (String) -> Unit,
-    permNote: String?, onStartUdp: (ArFoundRoom?) -> Unit, onStartNearby: () -> Unit, onExit: () -> Unit,
+    permNote: String?, onStartUdp: (ArFoundRoom?) -> Unit, onStartNearby: () -> Unit,
+    onBackToLobby: (() -> Unit)? = null,
+    onExit: () -> Unit,
 ) {
     val weapon = graph.settings.weapon
     Box(Modifier.fillMaxSize()) {
@@ -771,13 +783,13 @@ internal fun ArLobbyHud(
                                 Modifier.width(170.dp), kind = MinButtonKind.PRIMARY, enabled = ready, height = 42.dp, fontSize = 18,
                             )
                             Spacer(Modifier.height(4.dp))
-                            MinButton("Close Room", { graph.sound.uiTap(); controller?.stopRoom() }, Modifier.width(170.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                            MinButton(if (onBackToLobby != null) "Back to Lobby" else "Close Room", { graph.sound.uiTap(); if (onBackToLobby != null) onBackToLobby() else controller?.stopRoom() }, Modifier.width(170.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
                         }
                     } else {
                         Column(horizontalAlignment = Alignment.End) {
                             FlatTag("HOST WILL START THE MATCH", Rw.Muted)
                             Spacer(Modifier.height(4.dp))
-                            MinButton("Leave Room", { graph.sound.uiTap(); controller?.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
+                            MinButton(if (onBackToLobby != null) "Back to Lobby" else "Leave Room", { graph.sound.uiTap(); if (onBackToLobby != null) onBackToLobby() else controller?.stopRoom() }, Modifier.width(150.dp), kind = MinButtonKind.GHOST, height = 32.dp, fontSize = 14)
                         }
                     }
                 }

@@ -562,38 +562,108 @@ def _fbm(shape, rng, octaves=4, base=8):
     return out / tot
 
 
-def make_detail_base(size=256, seed=7):
-    """Near-white micro-detail baseColor multiplier (brushed streaks + faint noise + wear)."""
-    rng = np.random.default_rng(seed)
-    n = _fbm((size, size), rng, octaves=4, base=6)
-    # horizontal brushed streaks (tileable): sine-ish banded noise
-    streak = _fbm((size, size), rng, octaves=2, base=48)
-    y = np.arange(size)[:, None] / size
-    band = 0.5 + 0.5 * np.sin(y * 2 * math.pi * 20)
-    g = 0.955 + 0.040 * (n - 0.5) + 0.020 * (streak - 0.5) * (0.6 + 0.4 * band)
-    # faint wear blotches
-    blot = _fbm((size, size), rng, octaves=2, base=3)
-    wear = np.clip((blot - 0.62) / 0.38, 0, 1) ** 2
-    g = np.clip(g - 0.045 * wear, 0.0, 1.0)
-    rgb = np.stack([g * 0.985, g * 0.992, g], axis=-1)
-    im = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB')
-    return im
+def _height_to_normal(h, strength=2.0):
+    """Convert a tileable [0..1] heightfield into an OpenGL tangent-space normal map PIL Image."""
+    dx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
+    dy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)
+    nx = -dx * strength
+    ny = dy * strength
+    nz = np.ones_like(h)
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    rgb = np.stack([nx * inv * 0.5 + 0.5, ny * inv * 0.5 + 0.5, nz * inv * 0.5 + 0.5], axis=-1)
+    return Image.fromarray((np.clip(rgb, 0.0, 1.0) * 255 + 0.5).astype(np.uint8), 'RGB')
 
 
-def make_detail_mr(size=256, seed=11):
-    """Metallic-roughness micro-detail: G = roughness multiplier (0.84..1.0), B = metallic (0.93..1.0)."""
+def make_detail_base(size=512, seed=7):
+    """High-detail brushed gunmetal/polymer multiplier: anodized streaks, micro-scratches & patina."""
     rng = np.random.default_rng(seed)
-    n = _fbm((size, size), rng, octaves=4, base=6)
-    streak = _fbm((size, size), rng, octaves=2, base=40)
-    rough = np.clip(0.93 + 0.16 * (n - 0.5) + 0.06 * (streak - 0.5), 0.80, 1.0)
-    metal = np.clip(0.965 + 0.08 * (n - 0.5), 0.90, 1.0)
-    occ = np.ones((size, size))
+    # multi-scale grain
+    fine = _fbm((size, size), rng, octaves=4, base=24)
+    med = _fbm((size, size), rng, octaves=3, base=6)
+    # strong horizontal anisotropic brushed metal streaks
+    row_noise = rng.normal(0.0, 1.0, (size, 1))
+    streak = np.repeat(row_noise, size, axis=1)
+    # smooth slightly along X so streaks look like real milled brush marks
+    streak_sm = (np.roll(streak, -1, 1) + streak + np.roll(streak, 1, 1)) / 3.0
+    streak_norm = np.clip(0.5 + 0.22 * streak_sm, 0.0, 1.0)
+    g = 0.88 + 0.14 * (fine - 0.5) + 0.12 * (med - 0.5) + 0.10 * (streak_norm - 0.5)
+    # subtle handling wear blotches & fine diagonal micro-scratches
+    wear = np.clip((_fbm((size, size), rng, octaves=3, base=4) - 0.56) / 0.44, 0.0, 1.0) ** 1.6
+    g = g - 0.14 * wear
+    # crisp thin bright bare-metal scratch lines
+    sc = np.zeros((size, size), dtype=float)
+    for _ in range(42):
+        y0 = int(rng.integers(0, size))
+        x0 = int(rng.integers(0, size))
+        ln = int(rng.integers(14, 72))
+        dy = float(rng.uniform(-0.18, 0.18))
+        amp = float(rng.uniform(0.05, 0.13))
+        for k in range(ln):
+            xx = (x0 + k) % size
+            yy = int(y0 + k * dy) % size
+            sc[yy, xx] = max(sc[yy, xx], amp)
+    g = np.clip(g + sc, 0.62, 1.0)
+    rgb = np.stack([g * 0.975, g * 0.988, g], axis=-1)
+    return Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB')
+
+
+def make_detail_mr(size=512, seed=11):
+    """Realistic metallic-roughness variation: G = roughness (0.58..1.0), B = metallic (0.86..1.0)."""
+    rng = np.random.default_rng(seed)
+    n = _fbm((size, size), rng, octaves=4, base=16)
+    blot = _fbm((size, size), rng, octaves=3, base=4)
+    row_noise = np.repeat(rng.normal(0.0, 1.0, (size, 1)), size, axis=1)
+    streak = np.clip(0.5 + 0.25 * row_noise, 0.0, 1.0)
+    # worn/brushed zones gleam slightly smoother; recessed blotches stay flatter/matte
+    rough = np.clip(0.84 + 0.30 * (n - 0.5) + 0.18 * (blot - 0.5) - 0.14 * (streak - 0.5), 0.58, 1.0)
+    metal = np.clip(0.94 + 0.12 * (n - 0.5) - 0.06 * np.clip(blot - 0.55, 0.0, 1.0), 0.84, 1.0)
+    occ = np.clip(0.92 + 0.10 * (n - 0.5), 0.80, 1.0)
     rgb = np.stack([occ, rough, metal], axis=-1)
     return Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB')
 
 
-def make_carbon(size=128, cells=8):
-    """Tileable 2x2 twill carbon-fibre weave: dark graphite with subtle sheen modulation."""
+def make_metal_normal(size=512, seed=19):
+    """Anisotropic brushed milled-steel normal map with faint micro-scratches."""
+    rng = np.random.default_rng(seed)
+    row_noise = np.repeat(rng.normal(0.0, 1.0, (size, 1)), size, axis=1)
+    brush = (row_noise * 0.65 + np.roll(row_noise, 1, 0) * 0.2 + np.roll(row_noise, -1, 0) * 0.15)
+    fine = _fbm((size, size), rng, octaves=3, base=32) - 0.5
+    h = np.clip(0.5 + 0.16 * brush + 0.12 * fine, 0.0, 1.0)
+    for _ in range(36):
+        y0 = int(rng.integers(0, size))
+        x0 = int(rng.integers(0, size))
+        ln = int(rng.integers(18, 84))
+        dy = float(rng.uniform(-0.15, 0.15))
+        for k in range(ln):
+            xx = (x0 + k) % size
+            yy = int(y0 + k * dy) % size
+            h[yy, xx] = max(0.0, h[yy, xx] - 0.28)
+    return _height_to_normal(h, strength=1.6)
+
+
+def make_polymer_normal(size=256, seed=23):
+    """Fine bead-blasted matte tactical polymer micro-pebble normal map."""
+    rng = np.random.default_rng(seed)
+    pebble = rng.random((size, size))
+    sm = (pebble + np.roll(pebble, 1, 0) + np.roll(pebble, 1, 1) + np.roll(pebble, -1, 0)) / 4.0
+    macro = _fbm((size, size), rng, octaves=3, base=12) - 0.5
+    h = np.clip(0.5 + 0.35 * (sm - 0.5) + 0.15 * macro, 0.0, 1.0)
+    return _height_to_normal(h, strength=2.2)
+
+
+def make_rubber_normal(size=256, cells=20):
+    """Diamond-knurled / stippled grip rubber normal map."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(float)
+    u = xx / size * cells
+    v = yy / size * cells
+    d1 = np.abs(((u + v) % 1.0) - 0.5) * 2.0
+    d2 = np.abs(((u - v) % 1.0) - 0.5) * 2.0
+    h = np.clip(1.0 - np.maximum(d1, d2) ** 1.4, 0.0, 1.0)
+    return _height_to_normal(h, strength=3.4)
+
+
+def make_carbon(size=256, cells=10):
+    """Crisp tileable 2x2 twill carbon-fibre weave albedo."""
     yy, xx = np.mgrid[0:size, 0:size].astype(float)
     nt = cells * 2
     tow = size / nt
@@ -606,18 +676,34 @@ def make_carbon(size=128, cells=8):
     warp = ((cx + cy) % 4) < 2
     along = np.where(warp, fx, fy)
     across = np.where(warp, fy, fx)
-    profile = np.sin(np.clip(across, 0.0, 1.0) * math.pi) ** 0.5
-    stri = 0.5 + 0.5 * np.sin(along * math.pi * 18.0)
-    shade = (0.62 + 0.38 * profile) * (0.94 + 0.06 * stri)
-    shade = shade * np.where(warp, 1.06, 0.93)
+    profile = np.sin(np.clip(across, 0.0, 1.0) * math.pi) ** 0.55
+    stri = 0.5 + 0.5 * np.sin(along * math.pi * 22.0)
+    shade = (0.50 + 0.50 * profile) * (0.90 + 0.10 * stri)
+    shade = shade * np.where(warp, 1.12, 0.86)
     edge = np.clip(1.0 - np.abs(across - 0.5) * 2.0, 0.0, 1.0) ** 4
-    shade = shade * (0.95 + 0.10 * edge)
-    # sRGB graphite with a slight cool cast (approx #2f3640 .. #4c5664)
-    base = 0.190 + 0.105 * shade
-    col = np.stack([base * 0.90, base * 0.97, base * 1.09], axis=-1)
+    shade = shade * (0.92 + 0.16 * edge)
+    base = 0.15 + 0.16 * shade
+    col = np.stack([base * 0.90, base * 0.97, base * 1.08], axis=-1)
     rng = np.random.default_rng(5)
-    col = col * (0.975 + 0.05 * rng.random((size, size, 1)))
+    col = col * (0.96 + 0.08 * rng.random((size, size, 1)))
     return Image.fromarray((np.clip(col, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB')
+
+
+def make_carbon_normal(size=256, cells=10):
+    """3D woven relief normal map matching make_carbon."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(float)
+    nt = cells * 2
+    tow = size / nt
+    ix = xx / tow
+    iy = yy / tow
+    cx = np.floor(ix).astype(int)
+    cy = np.floor(iy).astype(int)
+    fx = ix - np.floor(ix)
+    fy = iy - np.floor(iy)
+    warp = ((cx + cy) % 4) < 2
+    across = np.where(warp, fy, fx)
+    h = np.sin(np.clip(across, 0.0, 1.0) * math.pi) ** 0.6 * np.where(warp, 1.0, 0.72)
+    return _height_to_normal(h, strength=3.0)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -731,6 +817,11 @@ class Model:
             if spec.get('metalRoughTexture'):
                 pbr['metallicRoughnessTexture'] = {'index': tex_idx(spec['metalRoughTexture'])}
             gm['pbrMetallicRoughness'] = pbr
+            if spec.get('normalTexture'):
+                gm['normalTexture'] = {
+                    'index': tex_idx(spec['normalTexture']),
+                    'scale': float(spec.get('normalScale', 1.0)),
+                }
             em = spec.get('emissiveFactor')
             strength = float(spec.get('emissiveStrength', 1.0))
             if em is not None and any(x > 0 for x in em):
