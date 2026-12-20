@@ -82,7 +82,7 @@ internal object StageCore {
             val iblBytes = app.assets.open("env/studio_ibl.ktx").use { it.readBytes() }
             val bundle = KTX1Loader.createIndirectLight(e, iblBytes.toDirectBuffer())
             val il = bundle.indirectLight ?: error("IBL bundle missing indirect light")
-            il.intensity = 31000f
+            il.intensity = 24000f
             indirect = il
             iblTexture = bundle.cubemap
             val ub = UbershaderProvider(e)
@@ -286,10 +286,10 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         // 0: warm-white key (upper-front-left), 1: cool-steel fill (opposite side, lower-front-right),
         // 2: bright orange rim (rear edge separation), 3: overhead crisp softbox.
         val specs = listOf(
-            Triple(floatArrayOf(0.45f, -0.68f, -0.58f), floatArrayOf(1.0f, 0.98f, 0.94f), 64_000f),
-            Triple(floatArrayOf(-0.68f, -0.18f, 0.65f), floatArrayOf(0.68f, 0.86f, 1.0f), 44_000f),
-            Triple(floatArrayOf(-0.28f, 0.25f, -0.92f), floatArrayOf(1.0f, 0.60f, 0.28f), 48_000f),
-            Triple(floatArrayOf(0.0f, -1.0f, 0.14f), floatArrayOf(0.88f, 0.95f, 1.0f), 36_000f),
+            Triple(floatArrayOf(0.45f, -0.68f, -0.58f), floatArrayOf(1.0f, 0.98f, 0.94f), 48_000f),
+            Triple(floatArrayOf(-0.68f, -0.18f, 0.65f), floatArrayOf(0.68f, 0.86f, 1.0f), 34_000f),
+            Triple(floatArrayOf(-0.28f, 0.25f, -0.92f), floatArrayOf(1.0f, 0.60f, 0.28f), 46_000f),
+            Triple(floatArrayOf(0.0f, -1.0f, 0.14f), floatArrayOf(0.88f, 0.95f, 1.0f), 28_000f),
         )
         specs.forEachIndexed { i, (dir, col, lux) ->
             val e = em.create()
