@@ -72,6 +72,13 @@ class CombatAudioEngine(private val context: Context) {
         private set
     @Volatile var playCount: Long = 0
         private set
+    /** Diagnostics for the debug range: last sample started, and missing / not-yet-decoded requests. */
+    @Volatile var lastPlayedKey: String = ""
+        private set
+    @Volatile var missingCount: Int = 0
+        private set
+    @Volatile var notReadyCount: Int = 0
+        private set
 
     init {
         pool.setOnLoadCompleteListener { _, sampleId, status -> if (status == 0) synchronized(ready) { ready += sampleId } }
@@ -85,6 +92,7 @@ class CombatAudioEngine(private val context: Context) {
         if (sampleIds.containsKey(key)) return true
         val res = context.resources.getIdentifier(key, "raw", context.packageName)
         if (res == 0) {
+            missingCount++
             Log.w(TAG, "missing audio asset $key")
             return false
         }
@@ -119,8 +127,8 @@ class CombatAudioEngine(private val context: Context) {
     @Synchronized
     fun play(key: String, volume: Float, group: Group, pan: Float = 0f, rate: Float = 1f): Int {
         if (!enabled) return 0
-        val id = sampleIds[key] ?: return 0
-        if (!synchronized(ready) { id in ready }) return 0
+        val id = sampleIds[key] ?: run { missingCount++; return 0 }
+        if (!synchronized(ready) { id in ready }) { notReadyCount++; return 0 }
         val v = (volume * masterGain).coerceIn(0f, 1f)
         val a = ((pan.coerceIn(-1f, 1f) + 1f) * 0.25f * Math.PI).toFloat()
         val l = v * cos(a) * SQRT2
@@ -134,6 +142,7 @@ class CombatAudioEngine(private val context: Context) {
         if (stream != 0) {
             q.addLast(stream to now)
             playCount++
+            lastPlayedKey = key
         }
         return stream
     }

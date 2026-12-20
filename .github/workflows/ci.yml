@@ -3,8 +3,10 @@ name: Android CI
 on:
   push:
     branches: [ main ]
+  # Every pull request, whatever its base, so stacked development PRs (e.g. a feature branch
+  # targeting another feature branch) are validated before anything reaches main. Pushes run on
+  # main only, so a PR branch is not built twice.
   pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +43,16 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --console=plain
+
+      - name: Lint (debug) and unsigned release build
+        run: ./gradlew :app:lintDebug :app:assembleRelease --console=plain
+
+      - name: Debug combat range is not in the release APK
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+          if "$AAPT" dump xmltree app/build/outputs/apk/release/app-release-unsigned.apk AndroidManifest.xml | grep -q CombatRangeActivity; then
+            echo "CombatRangeActivity leaked into the release manifest"; exit 1
+          fi
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

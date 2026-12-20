@@ -71,6 +71,7 @@ class CombatRangeActivity : ComponentActivity() {
         var material by remember { mutableStateOf(ImpactMaterial.METAL) }
         var outcome by remember { mutableStateOf(Outcome.HIT) }
         var status by remember { mutableStateOf("") }
+        var lastEventId by remember { mutableStateOf(0L) }
         val ids = remember { CombatIdSource() }
         val spec = Weapons.all[weaponIdx]
         val presenter = remember(spec.id) {
@@ -83,6 +84,7 @@ class CombatRangeActivity : ComponentActivity() {
         val visual = ShotVisual(0.62f, 1.02f, 0.5f, 0.47f, 6f)
 
         fun handle(events: List<CombatEvent>) {
+            events.lastOrNull()?.let { lastEventId = it.eventId }
             presenter.onEvents(events)
             for (e in events) if (e is CombatEvent.ShotFired) {
                 presenter.onShotFired(e, visual)
@@ -100,12 +102,22 @@ class CombatRangeActivity : ComponentActivity() {
         }
 
         LaunchedEffect(gun) {
-            while (true) withFrameMillis {
+            var fpsFrames = 0
+            var fpsStart = 0L
+            var fps = 0f
+            while (true) withFrameMillis { frameMs ->
                 val now = SystemClock.uptimeMillis()
                 handle(gun.tick(now))
-                status = "${spec.name}  ${gun.state}  MAG ${gun.mag}/${spec.magSize}  RES ${gun.reserve}  " +
+                if (fpsStart == 0L) fpsStart = frameMs
+                fpsFrames++
+                if (frameMs - fpsStart >= 1000L) { fps = fpsFrames * 1000f / (frameMs - fpsStart); fpsFrames = 0; fpsStart = frameMs }
+                val a = sound.combat
+                status = "${spec.id}  ${gun.state}  MAG ${gun.mag}/${spec.magSize}  RES ${gun.reserve}  lastEvent #$lastEventId  " +
                     "shots ${presenter.shotsPresented} impacts ${presenter.impactsPresented} confirms ${presenter.confirmsPresented} " +
-                    "clicks ${presenter.clicksPresented} reloadCues ${presenter.reloadCuesPresented}  fx ${presenter.fx.aliveCount(now)}"
+                    "clicks ${presenter.clicksPresented} reloadCues ${presenter.reloadCuesPresented}\n" +
+                    "fx ${presenter.fx.aliveCount(now)}/${presenter.fx.capacity}  fps ${"%.0f".format(fps)}  " +
+                    "audio last '${a.lastPlayedKey}' plays ${a.playCount} dispatch ${"%.1f".format(a.lastFireDispatchMs)} ms  " +
+                    "loaded ${a.loadedCount()}  missing ${a.missingCount}  notReady ${a.notReadyCount}"
             }
         }
 
