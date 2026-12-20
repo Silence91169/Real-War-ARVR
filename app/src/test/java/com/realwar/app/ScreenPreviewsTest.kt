@@ -26,6 +26,9 @@ import com.realwar.app.ui.screens.LightHomeShell
 import com.realwar.app.ui.screens.ProfileSheet
 import com.realwar.app.ui.screens.ArSetupGuide
 import com.realwar.app.ui.screens.ChooseModeScreen
+import com.realwar.app.ui.screens.HostSetupScreen
+import com.realwar.app.ui.screens.JoinSetupScreen
+import com.realwar.app.ar.ArRoomSession
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -185,5 +188,17 @@ class ScreenPreviewsTest {
             }
         }
         compose.onRoot().captureRoboImage(out("09_color_hits_room"))
+    }
+
+    @Test fun hostSetupScreen() {
+        val session = ArRoomSession(ApplicationProvider.getApplicationContext(), graph)
+        compose.setContent { HostSetupScreen(graph, "FREE_FOR_ALL", session, onCreated = {}, onBack = {}) }
+        compose.onRoot().captureRoboImage(out("10_host_setup"))
+    }
+
+    @Test fun joinSetupScreen() {
+        val session = ArRoomSession(ApplicationProvider.getApplicationContext(), graph)
+        compose.setContent { JoinSetupScreen(graph, "FREE_FOR_ALL", session, onJoined = {}, onBack = {}) }
+        compose.onRoot().captureRoboImage(out("11_join_setup"))
     }
 }

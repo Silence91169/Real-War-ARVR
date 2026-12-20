@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -16,7 +15,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +64,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -88,8 +85,8 @@ import com.realwar.app.ar.ArLinkMode
 import com.realwar.app.ar.ArMarkerKind
 import com.realwar.app.ar.ArPlayerUi
 import com.realwar.app.ar.ArRoomSession
-import com.realwar.app.ar.ArUiState
 import com.realwar.app.ar.arNearbyPermissions
+import com.realwar.app.ar.ArUiState
 import com.realwar.app.ui.components.IconKind
 import com.realwar.app.ui.components.EmberField
 import com.realwar.app.ui.components.EmberSheet
@@ -402,44 +399,18 @@ private fun ArHud(
             Box(Modifier.fillMaxSize().background(Color(0x66050709)))
             ArAlignPrompt(state, onAlign = { graph.sound.uiTap(); controller.requestWallAlign() }, onHelp = { graph.sound.uiTap(); showGuide = true })
             val lowLight = state.trackingReason?.contains("light", ignoreCase = true) == true
-            Column(
-                Modifier.align(Alignment.Center).offset(y = (-54).dp).width(390.dp)
-                    .clip(RwCut).background(RwSheet).border(1.dp, Rw.Line, RwCut)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("SET START SPOT", style = DisplayL.copy(fontSize = 24.sp, lineHeight = 25.sp), color = Rw.Text)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Stand beside your friend facing the same wall, then tap below. No poster needed.",
-                    style = BodyS.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
-                    color = Rw.TextSoft,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MinButton(
-                        text = "Set Spot & Play",
-                        onClick = { controller.calibrateHere() },
-                        modifier = Modifier.weight(1.45f),
-                        kind = MinButtonKind.PRIMARY,
-                        height = 42.dp,
-                        fontSize = 16,
-                    )
-                    MinButton(
-                        text = "Poster",
-                        onClick = { graph.sound.uiTap(); showPosterGuide = true },
-                        modifier = Modifier.weight(0.75f),
-                        kind = MinButtonKind.GHOST,
-                        height = 42.dp,
-                        fontSize = 14,
-                    )
-                }
-                if (lowLight) {
-                    Spacer(Modifier.height(7.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TacticalIcon(IconKind.WARNING, Rw.Amber, size = 14.dp)
-                        Text("Tip: turn on a light for better tracking.", style = BodyS.copy(fontSize = 11.5.sp), color = Rw.Amber)
+            if (lowLight) {
+                Row(
+                    Modifier.align(Alignment.Center).offset(y = 48.dp)
+                        .clip(RwCutSmall).background(Color(0xEE183F77)).border(1.dp, Rw.Amber, RwCutSmall)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TacticalIcon(IconKind.WARNING, Rw.Amber, size = 16.dp)
+                    Column {
+                        Text("MORE LIGHT NEEDED", style = TitleM.copy(fontSize = 14.sp, lineHeight = 15.sp), color = Rw.Amber)
+                        Text("Move to a brighter area to scan the poster.", style = BodyS.copy(fontSize = 11.5.sp), color = Rw.Text)
                     }
                 }
             } else {
@@ -464,13 +435,13 @@ private fun ArHud(
         // ---------- Minimal top strip (telemetry stays behind DBG) ----------
         Column(Modifier.fillMaxWidth().displayCutoutPadding()) {
             Row(
-                Modifier.fillMaxWidth().height(44.dp).padding(start = 8.dp, end = 24.dp),
+                Modifier.fillMaxWidth().height(44.dp).padding(start = 8.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GhostIconButton(IconKind.BACK, { graph.sound.uiTap(); exitConfirm = true }, size = 40.dp, backing = true)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (state.matchRunning) "AR MATCH" else if (isFfa) "FREE FOR ALL" else "TEAMS 2V2", style = DisplayL.copy(fontSize = 22.sp, lineHeight = 23.sp), color = Rw.Text, maxLines = 1)
+                    Text(if (state.matchRunning) "AR MATCH" else "AR LOBBY", style = DisplayL.copy(fontSize = 22.sp, lineHeight = 23.sp), color = Rw.Text, maxLines = 1)
                     val statusText = when {
                         state.phase == "INITIALIZING" -> "STARTING ARCORE…"
                         state.phase == "ERROR" -> "ARCORE ERROR"
@@ -650,49 +621,7 @@ internal fun ArLobbyHud(
     onBackToLobby: (() -> Unit)? = null,
     onExit: () -> Unit,
 ) {
-    val context = LocalContext.current
     val weapon = graph.settings.weapon
-    val localIps = remember { UdpTransport.localIpv4Addresses() }
-    val primaryIp = localIps.firstOrNull().orEmpty()
-    val cleanPort = portText.ifBlank { "47800" }
-    val hostCode = if (primaryIp.isNotEmpty()) "$primaryIp:$cleanPort" else ""
-    var copiedAtMs by remember { mutableLongStateOf(0L) }
-    var pasteFeedback by remember { mutableStateOf<String?>(null) }
-
-    fun copyToClipboard(text: String) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("Real War Room", text))
-        copiedAtMs = SystemClock.uptimeMillis()
-        graph.sound.uiTap()
-    }
-    fun shareInvite(code: String) {
-        val modeLabel = if (isFfa) "Free For All" else "Teams (2v2)"
-        val body = "Join my Real War $modeLabel room!\n1. Join the same Wi-Fi/hotspot\n2. Choose $modeLabel -> JOIN\n3. Paste: $code"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, body)
-        }
-        runCatching { context.startActivity(Intent.createChooser(intent, "Share room invite")) }
-        graph.sound.uiTap()
-    }
-    fun applyPastedHost(raw: String) {
-        val trimmed = raw.trim()
-        val match = Regex("""(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{2,5}))?""").find(trimmed)
-        if (match != null) {
-            onHostAddress(match.groupValues[1])
-            val p = match.groupValues[2]
-            if (p.isNotEmpty()) onPortText(p)
-            pasteFeedback = "Pasted ${match.groupValues[1]}" + if (p.isNotEmpty()) ":$p" else ""
-        } else {
-            onHostAddress(trimmed.take(40))
-            pasteFeedback = "No IPv4 found — paste e.g. 192.168.43.1:47800"
-        }
-    }
-    val showCopied = copiedAtMs > 0L && (SystemClock.uptimeMillis() - copiedAtMs) < 2200L
-    LaunchedEffect(copiedAtMs) {
-        if (copiedAtMs > 0L) { delay(2300L); copiedAtMs = 0L }
-    }
-
     Box(Modifier.fillMaxSize()) {
         if (state.calibrated || state.colorMode) {
             if (graph.settings.showGunInAr) WeaponThumb(weapon.id, Modifier.align(Alignment.BottomStart).padding(start = 504.dp, bottom = 18.dp).width(182.dp).height(84.dp).graphicsLayer { alpha = 0.92f })
@@ -708,9 +637,9 @@ internal fun ArLobbyHud(
                 )
             }
         }
-        // Clear tactical multiplayer lobby sheet, bottom-left
+        // Tactical lobby sheet, bottom-left
         Column(
-            Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 16.dp, bottom = 10.dp).width(512.dp)
+            Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = 14.dp, bottom = 10.dp).width(478.dp)
                 .clip(RwCut).background(RwSheet).border(1.dp, Rw.Line, RwCut).padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             if (!state.roomActive) {
@@ -771,13 +700,8 @@ internal fun ArLobbyHud(
                             MinButton("Join", { graph.sound.uiTap(); onStartUdp(null) }, Modifier.width(120.dp), kind = MinButtonKind.GHOST, height = 40.dp, fontSize = 17)
                         }
                     }
-                    ArLinkMode.NEARBY_HOST -> {
-                        Text(
-                            "No Wi-Fi or IP typing (uses Bluetooth + Wi-Fi Direct).",
-                            style = BodyS.copy(fontSize = 11.5.sp), color = Rw.Cyan, maxLines = 1,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ArLinkMode.NEARBY_HOST, ArLinkMode.NEARBY_CLIENT -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (hosting) "No-Wi-Fi mode: phones connect directly over Bluetooth + Wi-Fi Direct. Friends pick JOIN GAME in this mode too."
                                 else "No-Wi-Fi mode: joins the first host nearby that is also in this mode.",
@@ -819,7 +743,7 @@ internal fun ArLobbyHud(
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { graph.sound.uiTap(); controller?.cycleMyColor() }.padding(horizontal = 6.dp, vertical = 4.dp),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         state.roomPlayers.forEachIndexed { i, p ->
@@ -841,8 +765,6 @@ internal fun ArLobbyHud(
                     }
                     Spacer(Modifier.width(10.dp))
                     if (state.isHost) {
-                        val hasFriend = state.roomPlayers.count { !it.isHost } >= 1
-                        val canStart = hasFriend && state.calibrated
                         Column(horizontalAlignment = Alignment.End) {
                             val ready = if (state.colorMode) state.roomPlayers.size >= 2 else state.linkedPeers >= 1
                             val notReady = if (state.colorMode) 0 else state.roomPlayers.count { !it.linked }
