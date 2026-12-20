@@ -54,10 +54,20 @@ class DroneSoloController(
                 magSize = weaponSpec.magSize,
                 reloadMs = weaponSpec.reloadMs,
                 autoFire = weaponSpec.autoFire,
+                id = weaponSpec.id,
+                weaponClass = weaponSpec.weaponClass,
+                reloadAction = weaponSpec.reloadAction,
+                pellets = com.realwar.core.combat.CombatFxProfiles.pellets(weaponSpec.weaponClass),
             ),
             seed = 7331L,
         ),
     )
+
+    /** Shared combat audiovisual pipeline (same presenter as every other mode). */
+    val combat = com.realwar.app.combat.CombatPresenter(weaponSpec, graph.sound).also {
+        it.preload()
+        it.fx.quality = com.realwar.app.ui.fx.FxQuality.detect(context)
+    }
 
     private val renderer = DroneSoloRenderer(
         renderCallback = { r -> renderFrame(r) },
@@ -143,6 +153,8 @@ class DroneSoloController(
                 acquireWakeLock()
             }
         }
+        graph.sound.combat.resumeAll()
+        graph.sound.enterCombat()
         publish()
     }
 
@@ -159,6 +171,9 @@ class DroneSoloController(
             trackingHint = "MOVE PHONE SLOWLY TO SCAN THE ROOM"
             releaseWakeLock()
         }
+        combat.stopTransient()
+        graph.sound.combat.pauseAll()
+        graph.sound.exitCombat()
     }
 
     /** Called on host ON_PAUSE: auto-pauses an active run so the player never returns mid-wave. */
@@ -170,6 +185,8 @@ class DroneSoloController(
         synchronized(lifecycleLock) {
             if (destroyed) return
             destroyed = true
+            combat.stopTransient()
+            graph.sound.exitCombat()
             runCatching { glView.onPause() }
             runCatching { if (sessionResumed) session?.pause() }
             sessionResumed = false
@@ -437,6 +454,7 @@ class DroneSoloController(
             DroneSoloPhase.READY -> startRunInternal(cam)
             DroneSoloPhase.PLAYING, DroneSoloPhase.INTERMISSION -> {
                 if (dtMs > 0f) sim.tick(cam, dtMs)
+                pumpCombat(null)
                 if (triggerHeld && weaponSpec.autoFire && sim.state.canFire) {
                     handleFireOutcome(sim.fire(cam))
                 }
@@ -475,20 +493,52 @@ class DroneSoloController(
         if (s.phase == DroneSoloPhase.ENDED) {
             if (!endedSoundPlayed) {
                 endedSoundPlayed = true
+                combat.stopTransient()
                 graph.sound.matchEnd()
             }
             bankRun("eliminated")
         }
     }
 
+    /**
+     * Drains the sim's weapon events into the shared pipeline: reload stages / clicks / equip, and
+     * for an accepted shot muzzle + tracer + recoil, then drone impact (metal + electrical) + confirm.
+     */
+    private fun pumpCombat(out: FireOutcome?) {
+        val events = sim.drainCombatEvents()
+        if (events.isEmpty()) return
+        combat.onEvents(events)
+        val aiming = sim.state.aiming
+        for (e in events) {
+            if (e !is com.realwar.core.combat.CombatEvent.ShotFired) continue
+            val o = out?.takeIf { it.shotId == e.shotId }
+            val visual = com.realwar.app.combat.ShotVisual(
+                muzzleX = if (!graph.settings.showGunInAr) 0.62f else if (aiming) 0.50f else 0.555f,
+                muzzleY = if (!graph.settings.showGunInAr) 1.02f else if (aiming) 0.72f else 0.80f,
+                endX = o?.impactNx ?: 0.5f, endY = o?.impactNy ?: 0.5f,
+                distanceM = o?.hitDistanceM?.takeIf { it.isFinite() } ?: 6f,
+            )
+            combat.onShotFired(e, visual)
+            val kind = when {
+                o == null -> com.realwar.core.combat.ShotResultKind.MISS
+                o.killed -> com.realwar.core.combat.ShotResultKind.ELIMINATION
+                o.hit -> com.realwar.core.combat.ShotResultKind.TARGET_HIT
+                else -> com.realwar.core.combat.ShotResultKind.MISS
+            }
+            // Misses hit the real room: ARCore gives no reliable material, so no surface impact is faked.
+            combat.onShotResolved(
+                com.realwar.core.combat.ShotResolution(e.shotId, kind, isDrone = kind != com.realwar.core.combat.ShotResultKind.MISS),
+                visual,
+            )
+        }
+    }
+
     private fun handleFireOutcome(out: FireOutcome) {
+        pumpCombat(out)
         if (out.fired) {
-            graph.sound.fire()
-            if (out.killed) graph.sound.elimination() else if (out.hit) graph.sound.hitConfirm()
             if (out.waveCleared) graph.sound.respawn()
-            if (out.reloadStarted || out.waveCleared) triggerHeld = false
+            if (out.reloadStarted || out.waveCleared) { triggerHeld = false; combat.onTriggerReleased() }
         } else if (out.dryFire) {
-            graph.sound.hitBlocked()
             if (out.reloadStarted) triggerHeld = false
         }
     }
@@ -521,6 +571,7 @@ class DroneSoloController(
 
     fun onTriggerUp() {
         triggerHeld = false
+        combat.onTriggerReleased()
     }
 
     /** Hold-to-aim visual state (no hit-geometry change). */
@@ -539,7 +590,7 @@ class DroneSoloController(
     fun reload() {
         if (destroyed || paused || fatalError != null) return
         if (sim.reload()) {
-            graph.sound.uiTap()
+            pumpCombat(null)
             publish()
         }
     }
@@ -552,6 +603,7 @@ class DroneSoloController(
             if (phase != DroneSoloPhase.PLAYING && phase != DroneSoloPhase.INTERMISSION) return
             triggerHeld = false
             sim.setAiming(false)
+            combat.stopTransient()
             paused = true
         } else {
             if (!paused) return

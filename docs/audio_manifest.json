@@ -1,0 +1,891 @@
+[
+ {
+  "asset": "wf_vx9_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Walther PPQ/X_39P.wav",
+  "duration_s": 0.85,
+  "processing": "shot #1 @1.40s, 0.85s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vx9_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Walther PPQ/X_31P.wav",
+  "duration_s": 0.85,
+  "processing": "shot #2 @1.08s, 0.85s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vx9_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Walther PPQ/X_39P.wav",
+  "duration_s": 0.85,
+  "processing": "shot #3 @6.43s, 0.85s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vx9_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Walther PPQ/X_39P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_bravo45_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1911/A_42P.wav",
+  "duration_s": 0.95,
+  "processing": "shot #1 @0.94s, 0.95s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_bravo45_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1911/A_34P.wav",
+  "duration_s": 0.95,
+  "processing": "shot #2 @1.53s, 0.95s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_bravo45_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1911/A_42P.wav",
+  "duration_s": 0.95,
+  "processing": "shot #3 @5.00s, 0.95s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_bravo45_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1911/A_42P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_kodiak_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Smith & Wesson 642/V_27P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #1 @0.80s, 1.25s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_kodiak_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Smith & Wesson 642/V_22P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #2 @0.67s, 1.25s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_kodiak_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Smith & Wesson 642/V_27P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #3 @6.21s, 1.25s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_kodiak_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Smith & Wesson 642/V_27P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_vespa_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Carl Gustav M45/G_31P.wav",
+  "duration_s": 0.45,
+  "processing": "shot #1 @0.30s, 0.45s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vespa_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Carl Gustav M45/G_20P.wav",
+  "duration_s": 0.45,
+  "processing": "shot #2 @0.34s, 0.45s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vespa_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Carl Gustav M45/G_31P.wav",
+  "duration_s": 0.45,
+  "processing": "shot #3 @3.50s, 0.45s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_vespa_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Carl Gustav M45/G_31P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_warden_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Ruger Mark III/R_35P.wav",
+  "duration_s": 0.4,
+  "processing": "shot #1 @0.47s, 0.4s, mono 48k, rms -17 dB, lowpass 2600 Hz, highpass 80 Hz"
+ },
+ {
+  "asset": "wf_warden_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Ruger Mark III/R_30P.wav",
+  "duration_s": 0.4,
+  "processing": "shot #2 @0.45s, 0.4s, mono 48k, rms -17 dB, lowpass 2600 Hz, highpass 80 Hz"
+ },
+ {
+  "asset": "wf_warden_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Ruger Mark III/R_35P.wav",
+  "duration_s": 0.4,
+  "processing": "shot #3 @4.47s, 0.4s, mono 48k, rms -17 dB, lowpass 2600 Hz, highpass 80 Hz"
+ },
+ {
+  "asset": "wf_warden_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Ruger Mark III/R_35P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_hornet_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "PPSh/P_30P.wav",
+  "duration_s": 0.5,
+  "processing": "shot #1 @0.96s, 0.5s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_hornet_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "PPSh/P_30P.wav",
+  "duration_s": 0.5,
+  "processing": "shot #2 @4.38s, 0.5s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_hornet_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "PPSh/P_30P.wav",
+  "duration_s": 0.5,
+  "processing": "shot #3 @8.23s, 0.5s, mono 48k, rms -12 dB, highpass 60 Hz"
+ },
+ {
+  "asset": "wf_hornet_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "PPSh/P_30P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_mk17_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "SKS/U_14P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #1 @3.57s, 0.9s, mono 48k, rms -11 dB, highpass 45 Hz"
+ },
+ {
+  "asset": "wf_mk17_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "SKS/U_19P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #2 @2.60s, 0.9s, mono 48k, rms -11 dB, highpass 45 Hz"
+ },
+ {
+  "asset": "wf_mk17_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "SKS/U_14P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #3 @6.75s, 0.9s, mono 48k, rms -11 dB, highpass 45 Hz"
+ },
+ {
+  "asset": "wf_mk17_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "SKS/U_14P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_ar556_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AR-15/D_32P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #1 @0.69s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_ar556_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AR-15/D_24P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #2 @0.54s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_ar556_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AR-15/D_32P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #3 @5.64s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_ar556_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AR-15/D_32P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_kestrel_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AK-47/C_28P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #1 @0.60s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_kestrel_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AK-47/C_31P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #2 @0.33s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_kestrel_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AK-47/C_28P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #3 @3.25s, 0.55s, mono 48k, rms -11 dB, highpass 50 Hz"
+ },
+ {
+  "asset": "wf_kestrel_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "AK-47/C_28P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_talon_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1917/B_24P.wav",
+  "duration_s": 0.75,
+  "processing": "shot #1 @1.30s, 0.75s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_talon_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1917/B_16P.wav",
+  "duration_s": 0.75,
+  "processing": "shot #2 @0.60s, 0.75s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_talon_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1917/B_24P.wav",
+  "duration_s": 0.75,
+  "processing": "shot #3 @6.72s, 0.75s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_talon_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "1917/B_24P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_anvil_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Mosin Nagant/M_21P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #1 @1.02s, 0.55s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_anvil_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Mosin Nagant/M_26P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #2 @1.13s, 0.55s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_anvil_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Mosin Nagant/M_21P.wav",
+  "duration_s": 0.55,
+  "processing": "shot #3 @5.01s, 0.55s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_anvil_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Mosin Nagant/M_21P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_sentinel_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Savage 10 .300 Blackout/T_27P.wav",
+  "duration_s": 1.3,
+  "processing": "shot #1 @0.94s, 1.3s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_sentinel_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Savage 10 .300 Blackout/T_17P.wav",
+  "duration_s": 1.3,
+  "processing": "shot #2 @0.85s, 1.3s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_sentinel_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Savage 10 .300 Blackout/T_27P.wav",
+  "duration_s": 1.3,
+  "processing": "shot #3 @4.96s, 1.3s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_sentinel_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Savage 10 .300 Blackout/T_27P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_raptor_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Tikka/W_29P.wav",
+  "duration_s": 1.7,
+  "processing": "shot #1 @0.57s, 1.7s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_raptor_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Tikka/W_24P.wav",
+  "duration_s": 1.7,
+  "processing": "shot #2 @0.74s, 1.7s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_raptor_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Tikka/W_29P.wav",
+  "duration_s": 1.7,
+  "processing": "shot #3 @5.66s, 1.7s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_raptor_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Tikka/W_29P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_hammer12_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Nova/O_21P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #1 @0.42s, 1.25s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_hammer12_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Nova/O_17P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #2 @0.69s, 1.25s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_hammer12_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Nova/O_21P.wav",
+  "duration_s": 1.25,
+  "processing": "shot #3 @3.46s, 1.25s, mono 48k, rms -9 dB, highpass 35 Hz"
+ },
+ {
+  "asset": "wf_hammer12_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Nova/O_21P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "wf_breacher_1.ogg",
+  "source_pack": "ffsl",
+  "source_file": "CD/H_21P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #1 @0.46s, 0.9s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_breacher_2.ogg",
+  "source_pack": "ffsl",
+  "source_file": "CD/H_16P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #2 @0.60s, 0.9s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_breacher_3.ogg",
+  "source_pack": "ffsl",
+  "source_file": "Model 12/K_22P.wav",
+  "duration_s": 0.9,
+  "processing": "shot #3 @0.83s, 0.9s, mono 48k, rms -10 dB, highpass 40 Hz"
+ },
+ {
+  "asset": "wf_breacher_tail.ogg",
+  "source_pack": "ffsl",
+  "source_file": "CD/H_21P.wav",
+  "duration_s": 1.4,
+  "processing": "reflection tail 0.10-1.50 s after shot"
+ },
+ {
+  "asset": "rl_rifle_out.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432141.mp3",
+  "duration_s": 0.58,
+  "processing": "cut 0.00-0.58s"
+ },
+ {
+  "asset": "rl_rifle_in.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432141.mp3",
+  "duration_s": 0.63,
+  "processing": "cut 0.63-1.26s"
+ },
+ {
+  "asset": "rl_rifle_chamber.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432141.mp3",
+  "duration_s": 0.91,
+  "processing": "cut 1.29-2.20s"
+ },
+ {
+  "asset": "rl_pistol_out.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432139.mp3",
+  "duration_s": 0.56,
+  "processing": "cut 0.00-0.56s"
+ },
+ {
+  "asset": "rl_pistol_in.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432139.mp3",
+  "duration_s": 0.47,
+  "processing": "cut 0.58-1.05s"
+ },
+ {
+  "asset": "rl_pistol_chamber.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_432139.mp3",
+  "duration_s": 0.83,
+  "processing": "cut 1.07-1.90s"
+ },
+ {
+  "asset": "rl_smg_out.ogg",
+  "source_pack": "oga",
+  "source_file": "gunreload1.wav",
+  "duration_s": 1.1,
+  "processing": "cut 0.10-1.20s"
+ },
+ {
+  "asset": "rl_smg_in.ogg",
+  "source_pack": "oga",
+  "source_file": "gunreload1.wav",
+  "duration_s": 0.339,
+  "processing": "cut 1.24-1.58s"
+ },
+ {
+  "asset": "rl_smg_chamber.ogg",
+  "source_pack": "oga",
+  "source_file": "reload.wav",
+  "duration_s": 0.57,
+  "processing": "cut 1.02-1.59s"
+ },
+ {
+  "asset": "rl_heavy_out.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_363167.mp3",
+  "duration_s": 1.1,
+  "processing": "cut 0.30-1.40s"
+ },
+ {
+  "asset": "rl_heavy_in.ogg",
+  "source_pack": "oga",
+  "source_file": "assaultriflereload1_0.wav",
+  "duration_s": 0.78,
+  "processing": "cut 0.20-0.98s"
+ },
+ {
+  "asset": "rl_heavy_chamber.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_855599.mp3",
+  "duration_s": 0.857,
+  "processing": "cut 0.00-0.86s"
+ },
+ {
+  "asset": "rl_rev_out.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_205126.mp3",
+  "duration_s": 1.1,
+  "processing": "cut 0.40-1.50s"
+ },
+ {
+  "asset": "rl_rev_in.ogg",
+  "source_pack": "oga",
+  "source_file": "clipload1.wav",
+  "duration_s": 0.195,
+  "processing": "cut 0.06-0.26s"
+ },
+ {
+  "asset": "rl_rev_chamber.ogg",
+  "source_pack": "oga",
+  "source_file": "clipload2.wav",
+  "duration_s": 0.169,
+  "processing": "cut 0.04-0.21s"
+ },
+ {
+  "asset": "rl_shell_1.ogg",
+  "source_pack": "oga",
+  "source_file": "shotgunsounds/ShotgunSounds/4 Shell Reload.mp3",
+  "duration_s": 0.93,
+  "processing": "cut 0.02-0.95s"
+ },
+ {
+  "asset": "rl_shell_2.ogg",
+  "source_pack": "oga",
+  "source_file": "shotgunsounds/ShotgunSounds/4 Shell Reload.mp3",
+  "duration_s": 0.95,
+  "processing": "cut 1.10-2.05s"
+ },
+ {
+  "asset": "rl_shell_3.ogg",
+  "source_pack": "oga",
+  "source_file": "shotgunsounds/ShotgunSounds/4 Shell Reload.mp3",
+  "duration_s": 0.94,
+  "processing": "cut 2.16-3.10s"
+ },
+ {
+  "asset": "mech_pump_1.ogg",
+  "source_pack": "oga",
+  "source_file": "shotgunsounds/ShotgunSounds/Rack.mp3",
+  "duration_s": 0.578,
+  "processing": "cut 0.55-1.13s"
+ },
+ {
+  "asset": "mech_pump_2.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_351226.mp3",
+  "duration_s": 0.8,
+  "processing": "cut 0.25-1.05s"
+ },
+ {
+  "asset": "rl_start_cloth.ogg",
+  "source_pack": "oga",
+  "source_file": "equipmentclicks.wav",
+  "duration_s": 0.38,
+  "processing": "cut 1.02-1.40s"
+ },
+ {
+  "asset": "dry_click_1.ogg",
+  "source_pack": "oga",
+  "source_file": "equipment_clicks3.wav",
+  "duration_s": 0.14,
+  "processing": "cut 0.19-0.33s, highpass 300"
+ },
+ {
+  "asset": "dry_click_2.ogg",
+  "source_pack": "oga",
+  "source_file": "equipment_clicks3.wav",
+  "duration_s": 0.14,
+  "processing": "cut 0.87-1.01s, highpass 300"
+ },
+ {
+  "asset": "dry_click_3.ogg",
+  "source_pack": "oga",
+  "source_file": "equipment_clicks3.wav",
+  "duration_s": 0.12,
+  "processing": "cut 1.46-1.58s, highpass 300"
+ },
+ {
+  "asset": "equip_pistol.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_155174.mp3",
+  "duration_s": 0.325,
+  "processing": "cut 0.08-0.41s"
+ },
+ {
+  "asset": "equip_rifle.ogg",
+  "source_pack": "oga",
+  "source_file": "gun_reload_-_starninjas/gun_reload.1.ogg",
+  "duration_s": 0.79,
+  "processing": "cut 0.16-0.95s"
+ },
+ {
+  "asset": "equip_heavy.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_855599.mp3",
+  "duration_s": 0.457,
+  "processing": "cut 0.40-0.86s"
+ },
+ {
+  "asset": "equip_shotgun.ogg",
+  "source_pack": "oga",
+  "source_file": "shotguncock_0.wav",
+  "duration_s": 0.45,
+  "processing": "cut 0.02-0.47s"
+ },
+ {
+  "asset": "shell_brass_1.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_205126.mp3",
+  "duration_s": 0.54,
+  "processing": "cut 2.86-3.40s"
+ },
+ {
+  "asset": "shell_brass_2.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_205126.mp3",
+  "duration_s": 0.56,
+  "processing": "cut 5.14-5.70s"
+ },
+ {
+  "asset": "shell_brass_3.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_318964.mp3",
+  "duration_s": 0.5,
+  "processing": "cut 2.60-3.10s"
+ },
+ {
+  "asset": "shell_shotgun_1.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_147261.mp3",
+  "duration_s": 0.6,
+  "processing": "cut 1.05-1.65s"
+ },
+ {
+  "asset": "shell_shotgun_2.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_147261.mp3",
+  "duration_s": 0.6,
+  "processing": "cut 2.68-3.28s"
+ },
+ {
+  "asset": "imp_metal_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_01.ogg",
+  "duration_s": 0.238,
+  "processing": "cut 0.00-0.24s"
+ },
+ {
+  "asset": "imp_metal_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_04.ogg",
+  "duration_s": 0.4,
+  "processing": "cut 0.00-0.40s"
+ },
+ {
+  "asset": "imp_metal_3.ogg",
+  "source_pack": "oga",
+  "source_file": "qubodupImpact/qubodupImpact/qubodupImpactMetal.flac",
+  "duration_s": 0.5,
+  "processing": "cut 0.00-0.50s"
+ },
+ {
+  "asset": "imp_concrete_1.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_321478.mp3",
+  "duration_s": 0.4,
+  "processing": "cut 0.44-0.84s"
+ },
+ {
+  "asset": "imp_concrete_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_rock_hit_01.ogg",
+  "duration_s": 0.11,
+  "processing": "cut 0.00-0.11s"
+ },
+ {
+  "asset": "imp_concrete_3.ogg",
+  "source_pack": "oga",
+  "source_file": "qubodupImpact/qubodupImpact/qubodupImpactStone.flac",
+  "duration_s": 0.5,
+  "processing": "cut 0.00-0.50s"
+ },
+ {
+  "asset": "imp_wood_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_wood_hit_01.ogg",
+  "duration_s": 0.248,
+  "processing": "cut 0.00-0.25s"
+ },
+ {
+  "asset": "imp_wood_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_wood_hit_02.ogg",
+  "duration_s": 0.28,
+  "processing": "cut 0.00-0.28s"
+ },
+ {
+  "asset": "imp_wood_3.ogg",
+  "source_pack": "oga",
+  "source_file": "qubodupImpact/qubodupImpact/qubodupImpactWood.flac",
+  "duration_s": 0.45,
+  "processing": "cut 0.00-0.45s"
+ },
+ {
+  "asset": "imp_glass_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_glass_hit_01.ogg",
+  "duration_s": 0.3,
+  "processing": "cut 0.00-0.30s"
+ },
+ {
+  "asset": "imp_glass_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_glass_hit_02.ogg",
+  "duration_s": 0.33,
+  "processing": "cut 0.00-0.33s"
+ },
+ {
+  "asset": "imp_glass_3.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_406261.mp3",
+  "duration_s": 0.65,
+  "processing": "cut 0.05-0.70s"
+ },
+ {
+  "asset": "imp_dirt_1.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_567701.mp3",
+  "duration_s": 0.31,
+  "processing": "cut 1.54-1.85s, lowpass 4000"
+ },
+ {
+  "asset": "imp_dirt_2.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_567701.mp3",
+  "duration_s": 0.31,
+  "processing": "cut 4.09-4.40s, lowpass 4000"
+ },
+ {
+  "asset": "imp_dirt_3.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_rock_falling_04.ogg",
+  "duration_s": 0.32,
+  "processing": "cut 0.00-0.32s, lowpass 3500"
+ },
+ {
+  "asset": "imp_armor_1.ogg",
+  "source_pack": "oga",
+  "source_file": "thud2.wav",
+  "duration_s": 0.58,
+  "processing": "cut 0.00-0.58s, lowpass 5000"
+ },
+ {
+  "asset": "imp_armor_2.ogg",
+  "source_pack": "oga",
+  "source_file": "thud3.wav",
+  "duration_s": 0.418,
+  "processing": "cut 0.00-0.42s, lowpass 5000"
+ },
+ {
+  "asset": "imp_armor_3.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_02.ogg",
+  "duration_s": 0.55,
+  "processing": "cut 0.00-0.55s, lowpass 3800"
+ },
+ {
+  "asset": "imp_drone_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_05.ogg",
+  "duration_s": 0.33,
+  "processing": "cut 0.00-0.36s + fs_94132.mp3 0.10-0.36s x0.6"
+ },
+ {
+  "asset": "imp_drone_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_06.ogg",
+  "duration_s": 0.37,
+  "processing": "cut 0.00-0.37s + fs_160421.mp3 0.00-0.30s x0.35"
+ },
+ {
+  "asset": "imp_drone_3.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_metal_hit_03.ogg",
+  "duration_s": 0.46,
+  "processing": "cut 0.00-0.46s + fs_160421.mp3 0.40-0.70s x0.35"
+ },
+ {
+  "asset": "imp_shield_1.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_138489.mp3",
+  "duration_s": 0.106,
+  "processing": "cut 0.00-0.11s"
+ },
+ {
+  "asset": "imp_shield_2.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_350602.mp3",
+  "duration_s": 0.27,
+  "processing": "cut 0.02-0.29s"
+ },
+ {
+  "asset": "imp_shield_3.ogg",
+  "source_pack": "fs",
+  "source_file": "fs_478809.mp3",
+  "duration_s": 0.6,
+  "processing": "cut 1.00-1.60s"
+ },
+ {
+  "asset": "imp_generic_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_hit_04.ogg",
+  "duration_s": 0.4,
+  "processing": "cut 0.00-0.40s"
+ },
+ {
+  "asset": "imp_generic_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_hit_10.ogg",
+  "duration_s": 0.3,
+  "processing": "cut 0.00-0.30s"
+ },
+ {
+  "asset": "imp_generic_3.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_hit_11.ogg",
+  "duration_s": 0.3,
+  "processing": "cut 0.00-0.30s"
+ },
+ {
+  "asset": "imp_unknown_1.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_hit_05.ogg",
+  "duration_s": 0.27,
+  "processing": "cut 0.00-0.27s, lowpass 6000"
+ },
+ {
+  "asset": "imp_unknown_2.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_hit_09.ogg",
+  "duration_s": 0.26,
+  "processing": "cut 0.00-0.26s, lowpass 6000"
+ },
+ {
+  "asset": "imp_unknown_3.ogg",
+  "source_pack": "oga",
+  "source_file": "sfx_breaking_and_falling/bfh1_misc_04.ogg",
+  "duration_s": 0.25,
+  "processing": "cut 0.00-0.25s, lowpass 6000"
+ },
+ {
+  "asset": "fb_hit_tick.ogg",
+  "source_pack": "oga",
+  "source_file": "clink2.wav",
+  "duration_s": 0.12,
+  "processing": "cut 0.00-0.12s, highpass 1500"
+ },
+ {
+  "asset": "fb_kill_thud.ogg",
+  "source_pack": "oga",
+  "source_file": "thud3.wav",
+  "duration_s": 0.418,
+  "processing": "cut 0.00-0.42s + clink3.wav 0.00-0.20s x0.35, lowpass 2500"
+ },
+ {
+  "asset": "fb_blocked.ogg",
+  "source_pack": "oga",
+  "source_file": "bong1.wav",
+  "duration_s": 0.3,
+  "processing": "cut 0.00-0.30s, lowpass 2200"
+ },
+ {
+  "asset": "fb_damage.ogg",
+  "source_pack": "oga",
+  "source_file": "thud2.wav",
+  "duration_s": 0.45,
+  "processing": "cut 0.00-0.45s, lowpass 1400"
+ }
+]

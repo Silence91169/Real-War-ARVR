@@ -549,47 +549,7 @@ private fun DrawScope.drawArShotFx(state: DroneSoloState) {
     val h = size.height
     val center = Offset(w * 0.5f, h * 0.5f)
 
-    // Muzzle flash + tracer from the first-person muzzle toward the hit point (or centre on a miss).
-    if (state.lastShotAtMs != Long.MIN_VALUE) {
-        val age = state.simTimeMs - state.lastShotAtMs
-        if (age in 0L..130L) {
-            val p = age / 130f
-            val a = (1f - p).coerceIn(0f, 1f)
-            val muzzle = Offset(w * 0.555f, h * 0.80f)
-            val hit = state.lastHit?.takeIf { it.atSimMs == state.lastShotAtMs }
-            val target = if (hit != null) Offset(hit.nx * w, hit.ny * h) else center
-            drawLine(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Rw.Signal.copy(alpha = 0f),
-                        Rw.Signal.copy(alpha = 0.85f * a),
-                        Color.White.copy(alpha = 0.95f * a),
-                    ),
-                    start = muzzle,
-                    end = target,
-                ),
-                start = muzzle,
-                end = target,
-                strokeWidth = 2f + 3.2f * a,
-                cap = StrokeCap.Round,
-            )
-            val flashR = 18.dp.toPx() * (0.55f + 0.45f * a)
-            drawCircle(Rw.Signal.copy(alpha = 0.35f * a), flashR * 1.8f, muzzle)
-            drawCircle(Color.White.copy(alpha = 0.75f * a), flashR * 0.55f, muzzle)
-            for (k in 0 until 4) {
-                val ang = (k * PI / 2.0 + 0.5).toFloat()
-                val dir = Offset(cos(ang), sin(ang))
-                drawLine(
-                    Rw.Amber.copy(alpha = 0.85f * a),
-                    muzzle + dir * 6.dp.toPx(),
-                    muzzle + dir * (18.dp.toPx() + 10.dp.toPx() * a),
-                    2.2f.dp.toPx(),
-                    StrokeCap.Round,
-                )
-            }
-        }
-    }
-
+    // Muzzle flash / tracers / impact particles are drawn by the shared CombatFxLayer.
     for (hit in state.recentHits) {
         drawHitEffects(hit, state.simTimeMs, w, h)
     }

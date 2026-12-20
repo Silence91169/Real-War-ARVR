@@ -423,6 +423,9 @@ private fun ArHud(
         }
 
         if ((state.calibrated || state.colorMode) && state.game?.phase != GamePhase.ENDED) ArReticle(state, Modifier.fillMaxSize())
+        // Tracers / muzzle flash / impacts above the camera feed. When the 3D gun is visible the
+        // match HUD draws this layer above the viewmodel instead, so the flash sits on the muzzle.
+        if (!(graph.settings.showGunInAr && state.matchRunning)) com.realwar.app.ui.fx.CombatFxLayer(controller.combatFx, Modifier.fillMaxSize())
 
         // Damage flash
         val nowMs = SystemClock.uptimeMillis()
@@ -951,13 +954,14 @@ private fun BoxScope.ArMatchHud(graph: AppGraph, controller: ArController, state
             aimMs = weapon.aimMs,
             cooldownMs = self?.fireCooldownMs ?: weapon.cooldownMs,
             autoFire = weapon.autoFire,
-            recoilScale = weapon.recoilScale,
+            recoilScale = weapon.recoilScale * controller.combat().recoilKick,
             adsX = ads.x,
             adsY = ads.y,
             adsScale = ads.scale,
             equipMs = weaponEquipMs(weapon.id),
         )
     }
+    if (graph.settings.showGunInAr) com.realwar.app.ui.fx.CombatFxLayer(controller.combatFx, Modifier.fillMaxSize())
     // Ammo readout + reload chip above FIRE
     val lowThreshold = if (magSize > 0) max(1, (magSize * 0.3f).roundToInt()) else 1
     val lowAmmo = magSize > 0 && !reloading && ammoLeft in 1..lowThreshold
@@ -1155,9 +1159,10 @@ private fun ArReticle(state: ArUiState, modifier: Modifier = Modifier) {
         }
         drawCircle(col, 1.8.dp.toPx(), c)
         val sinceShot = now - state.firePulseAtMs
-        if (sinceShot in 0..130) {
-            val a = 1f - sinceShot / 130f
-            drawLine(Rw.Signal.copy(alpha = 0.75f * a), Offset(size.width * 0.5f + 30.dp.toPx(), size.height), c, 3.dp.toPx() * a + 1f)
+        // Shot visuals (tracer, muzzle flash, impacts) are drawn by CombatFxLayer, not here.
+        if (sinceShot in 0..90) {
+            // Brief reticle bloom on the shot: a crisp centre dot, no laser line.
+            drawCircle(col.copy(alpha = 0.55f * (1f - sinceShot / 90f)), 3.2.dp.toPx(), c)
         }
         if (marker != null) {
             val age = now - marker.atMs

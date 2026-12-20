@@ -70,6 +70,7 @@ import com.realwar.app.data.Weapons
 import com.realwar.app.game.FeedTone
 import com.realwar.app.game.HitMarkerKind
 import com.realwar.app.game.SoloMatchController
+import com.realwar.app.ui.fx.CombatFxLayer
 import com.realwar.app.game.SoloUiState
 import com.realwar.app.ui.components.EmberSheet
 import com.realwar.app.ui.components.EmberStat
@@ -153,13 +154,21 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
             delay(33)
         }
     }
-    DisposableEffect(Unit) { onDispose { controller.dispose() } }
+    DisposableEffect(Unit) {
+        graph.sound.enterCombat()
+        onDispose { controller.dispose(); graph.sound.exitCombat() }
+    }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 val s = controller.state.value
                 if (s.phase == GamePhase.PLAYING && !s.paused) controller.togglePause()
+                graph.sound.combat.pauseAll()
+                graph.sound.exitCombat()
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                graph.sound.combat.resumeAll()
+                graph.sound.enterCombat()
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -209,7 +218,7 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                 }
             },
         ) {
-            val kickY = sceneKickY(nowMs, state)
+            val kickY = sceneKickY(nowMs, state, controller.combat.profile.recoil.sceneKickDeg)
             withTransform({ translate(0f, kickY) }) {
                 drawArena(state, nowMs)
                 drawBots(state, nowMs)
@@ -232,7 +241,7 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
                 aimMs = weapon.aimMs,
                 cooldownMs = weapon.cooldownMs,
                 autoFire = weapon.autoFire,
-                recoilScale = weapon.recoilScale,
+                recoilScale = weapon.recoilScale * controller.combat.recoilKick,
                 adsX = ads.x,
                 adsY = ads.y,
                 adsScale = ads.scale,
@@ -244,9 +253,10 @@ fun SoloGameScreen(graph: AppGraph, onExit: () -> Unit) {
         // Overlay above the weapon: casings, muzzle flash, reticle/hit feedback.
         Canvas(Modifier.fillMaxSize()) {
             drawCasings(casings, nowMs)
-            drawMuzzleFlash(state, nowMs)
             drawCrosshair(state, nowMs)
         }
+        // Pooled cinematic tracers, muzzle flash, smoke and material impacts (one shared pipeline).
+        CombatFxLayer(controller.combat.fx, Modifier.fillMaxSize())
 
         // ---------- Minimal HUD ----------
         if (state.phase != GamePhase.ENDED) {
@@ -777,15 +787,11 @@ private fun DrawScope.drawBots(state: SoloUiState, nowMs: Long) {
     }
 }
 
-private fun DrawScope.sceneKickY(nowMs: Long, state: SoloUiState): Float {
+private fun DrawScope.sceneKickY(nowMs: Long, state: SoloUiState, classKickDeg: Float): Float {
     val t = nowMs - state.shotPulseAtMs
     if (state.shotPulseAtMs <= 0L || t < 0 || t > 320) return 0f
     val ts = t / 1000f
-    val ampDeg = when {
-        state.aiming -> 0.7f
-        state.weaponName.contains("HORNET") -> 0.75f
-        else -> 1.1f
-    }
+    val ampDeg = classKickDeg * (if (state.aiming) 0.65f else 1f)
     val deg = ampDeg * exp(-ts / 0.085f) * (1f - cos(ts / 0.035f))
     return (deg / 40f) * size.height * 0.9f
 }
@@ -818,24 +824,6 @@ private fun DrawScope.drawCasings(casings: List<Casing>, nowMs: Long) {
     }
 }
 
-private fun DrawScope.drawMuzzleFlash(state: SoloUiState, nowMs: Long) {
-    val since = nowMs - state.shotPulseAtMs
-    if (state.shotPulseAtMs <= 0L || since < 0 || since > 45) return
-    val a = (1f - since / 45f).coerceIn(0f, 1f)
-    val mx = size.width * (if (state.aiming) 0.462f else 0.545f)
-    val my = size.height * (if (state.aiming) 0.648f else 0.655f)
-    val r = size.height * (0.055f + 0.03f * (1f - a))
-    drawCircle(
-        Brush.radialGradient(
-            listOf(Color(0xFFFFF2C8).copy(alpha = 0.85f * a), Color(0xFFFFB347).copy(alpha = 0.5f * a), Color.Transparent),
-            center = Offset(mx, my), radius = r,
-        ),
-        radius = r, center = Offset(mx, my),
-    )
-    drawLine(Color(0xFFFFE3A8).copy(alpha = 0.8f * a), Offset(mx - r * 1.5f, my), Offset(mx + r * 1.5f, my), 2.2f, StrokeCap.Round)
-    drawLine(Color(0xFFFFE3A8).copy(alpha = 0.8f * a), Offset(mx, my - r * 1.0f), Offset(mx, my + r * 1.0f), 2.0f, StrokeCap.Round)
-}
-
 private fun DrawScope.drawCrosshair(state: SoloUiState, nowMs: Long) {
     val reloading = state.reloadingFraction > 0f
     val c = Offset(size.width / 2f, size.height * 0.47f)
@@ -863,19 +851,6 @@ private fun DrawScope.drawCrosshair(state: SoloUiState, nowMs: Long) {
             drawCircle(Color.White.copy(alpha = 0.24f), 2.0.dp.toPx(), c)
             if (locked) drawCircle(Rw.Signal.copy(alpha = 0.55f), 20.dp.toPx(), c, style = Stroke(1.2.dp.toPx()))
         }
-    }
-    // muzzle-to-crosshair shot tracer
-    val sinceShot = nowMs - state.shotPulseAtMs
-    if (sinceShot in 0..120) {
-        val a = 1f - sinceShot / 120f
-        val start = Offset(size.width * 0.60f, size.height * 0.72f)
-        drawLine(
-            Brush.linearGradient(
-                listOf(Rw.Signal.copy(alpha = 0f), Rw.Signal.copy(alpha = 0.65f * a), Color(0xFFF3E3C3).copy(alpha = 0.9f * a)),
-                start = start, end = c,
-            ),
-            start, c, 3.2f * a + 1f, StrokeCap.Round,
-        )
     }
     // hit marker — 4 diagonal strokes: scale in over 50 ms, hold to 140 ms, fade by 200 ms
     val sinceHit = nowMs - state.hitMarkerAtMs
