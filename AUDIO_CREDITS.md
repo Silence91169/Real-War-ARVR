@@ -6,7 +6,7 @@ Processing for every file (reproducible with `tools/audio/build_combat_audio.py`
 
 Freesound files were taken from the site's public HQ MP3 previews of CC0 uploads (the original WAVs need a login).
 
-Original repo sounds are not covered here. `ui_tap`, `respawn`, `match_start`, `match_end` and `cooling_alert` are still played unchanged; `laser_shot`, `hit_confirm`, `hit_blocked`, `elimination` and `damage` are still in the folder but are no longer played (replaced by the files below).
+Original repo sounds are not covered here. `ui_tap`, `respawn`, `match_start`, `match_end` and `cooling_alert` are still played unchanged; `laser_shot`, `hit_confirm`, `hit_blocked`, `elimination` and `damage` were removed in the stabilization pass (unreferenced; replaced by the files below).
 
 ## Sources
 

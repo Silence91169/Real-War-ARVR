@@ -2,6 +2,8 @@
 
 All numbers below come from runs in this cloud build environment on 2026-12-20. **Nothing was run on a phone.** Every on-device item is marked UNVERIFIED.
 
+> Updated after the stabilization pass (see the section of that name at the end and `REALWAR_REMAINING_WORK.md`). Current totals: **core 195 + app 54 = 249 tests, 0 failures, 0 skipped**, lint 0 errors.
+
 ## How to reproduce
 
 ```
@@ -17,9 +19,10 @@ All numbers below come from runs in this cloud build environment on 2026-12-20. 
 
 | Suite | Tests | Failures |
 |---|---|---|
-| core (all 28 classes, including the new `WeaponStateMachineTest` with 28 tests) | 191 | 0 |
-| app (`DroneSoloSimTest` 13, `ArModelsTest` 8, `ScreenPreviewsTest` 12, `PlayerRankTest` 2, `WeaponCombatMatrixTest` 4, `CombatFxPreviewTest` 4) | 43 | 0 |
-| `:app:assembleDebug` | builds, 102.0 MB (previous merged APK 99.5 MB) | |
+| core (29 classes, including `WeaponStateMachineTest` 28 and `MagazineChoreographyTest` 4) | 195 | 0 |
+| app (`DroneSoloSimTest` 13, `ArModelsTest` 8, `ScreenPreviewsTest` 12, `PlayerRankTest` 2, `WeaponCombatMatrixTest` 4, `CombatFxPreviewTest` 4, `ClientPredictionTest` 6, `MuzzleTrackerTest` 3, `DebugReleaseSeparationTest` 2) | 54 | 0 |
+| `:app:assembleDebug` | builds, 101.0 MB after removing 5 legacy sounds (previous merged APK 99.5 MB) | |
+| `:app:lintDebug` | 0 errors, 187 warnings, 9 hints | |
 | `:app:assembleRelease` (unsigned, only to check that the debug range is excluded) | builds; manifest has no `CombatRangeActivity` | |
 
 Baseline before any change: core 163 and app 35 tests, all passing. All of the old tests still pass, including the full `DroneSoloSimTest` after its ammo moved onto the state machine.
@@ -125,3 +128,17 @@ Total: 127 files, 1.32 MB. No file clips: the highest decoded peak is -0.32 dBFS
 - Muzzle positions are fixed screen anchors, not read from the 3D model's muzzle node. The 3D gun is hidden in AR by default.
 - Model parts (magazine, slide) do not animate separately. The reload is the existing whole-gun choreography, with sounds timed to its keyframes.
 - Freesound sources are the site's HQ MP3 previews, not the original WAVs.
+
+## Stabilization pass (2026-12-20, commits `658fe13`..)
+
+| Check | Result |
+|---|---|
+| Worst-case combined mix (`tools/audio/mix_headroom_sim.py`, every weapon, 3 s sustained fire, max volume jitter, impact + hit tick every round, casings, damage cue every 8th round) | before: AR-556 **+1.15 dBFS** (clips); after `masterGain` 0.78 + damage cue 0.55: highest **-0.66 dBFS** (AR-556), lowest -3.15 dBFS (Hammer-12). Offline mix only; the Android mixer was not measured |
+| Client prediction vs stale snapshots | `ClientPredictionTest` 6/6 |
+| Magazine motion keyed to MAG_OUT / MAG_IN | `MagazineChoreographyTest` 4/4 (12 models have a `magazine` node) |
+| Muzzle projection + fallback | `MuzzleTrackerTest` 3/3 |
+| Debug range absent from release | `DebugReleaseSeparationTest` 2/2 and `aapt dump xmltree` on the release APK: 0 matches (debug APK: 1) |
+| Packaged assets (debug and release) | 127 `.ogg`, 16 `.glb` (15 weapons + drone), 5 remaining `.wav` UI cues |
+| Weapon matrix | regenerated: 15 weapons × 12 scenarios, all PASS |
+
+Still UNVERIFIED: everything listed under "UNVERIFIED (needs a phone)" above.
