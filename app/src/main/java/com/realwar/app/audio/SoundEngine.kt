@@ -31,6 +31,10 @@ import kotlin.math.sqrt
  * - equal-power stereo panning + distance attenuation for virtual sources (drones, bots);
  * - audio focus is requested while a match screen is active and released on pause/exit;
  * - [pauseAll]/[resumeAll] follow the activity lifecycle; [stopReload] silences a cancelled reload.
+ *
+ * Thread-safety: callers are normally on the main thread, but a few UI cues (e.g. the thermal
+ * cooling alert from the AR GL thread) arrive from other threads, so every method that touches the
+ * voice/sample bookkeeping is synchronized.
  */
 class CombatAudioEngine(private val context: Context) {
     enum class Group(val maxVoices: Int, val priority: Int) {
@@ -55,8 +59,13 @@ class CombatAudioEngine(private val context: Context) {
     private val reloadStreams = ArrayDeque<Int>()
 
     var enabled: Boolean = true
-    /** Master headroom so stacked layers never reach full scale. */
-    var masterGain: Float = 0.85f
+    /**
+     * Master headroom so stacked layers never reach full scale. 0.78 comes from
+     * tools/audio/mix_headroom_sim.py: worst-case sustained fire for every weapon (max volume
+     * jitter, impact + hit tick on every round, casings, a damage cue every 8th round) peaks at
+     * -0.66 dBFS; at the old 0.85 it reached +1.15 dBFS (clipping).
+     */
+    var masterGain: Float = 0.78f
 
     /** Diagnostics: ms between the last accepted-shot callback and the SoundPool play call. */
     @Volatile var lastFireDispatchMs: Float = 0f
@@ -71,6 +80,7 @@ class CombatAudioEngine(private val context: Context) {
     // ------------------------------------------------------------------ loading
 
     /** Loads [key] (a res/raw name) once. Returns false when no such resource exists. */
+    @Synchronized
     fun load(key: String): Boolean {
         if (sampleIds.containsKey(key)) return true
         val res = context.resources.getIdentifier(key, "raw", context.packageName)
@@ -82,6 +92,7 @@ class CombatAudioEngine(private val context: Context) {
         return true
     }
 
+    @Synchronized
     fun loadRes(key: String, resId: Int) {
         if (!sampleIds.containsKey(key)) sampleIds[key] = pool.load(context, resId, 1)
     }
@@ -91,6 +102,7 @@ class CombatAudioEngine(private val context: Context) {
         for (k in AudioAssetRegistry.combatKeys(weaponId)) load(k)
     }
 
+    @Synchronized
     fun isLoaded(key: String): Boolean {
         val id = sampleIds[key] ?: return false
         return synchronized(ready) { id in ready }
@@ -104,6 +116,7 @@ class CombatAudioEngine(private val context: Context) {
      * Plays [key]. [pan] is -1 (left) .. +1 (right). Returns the stream id (0 when muted, missing or
      * not decoded yet).
      */
+    @Synchronized
     fun play(key: String, volume: Float, group: Group, pan: Float = 0f, rate: Float = 1f): Int {
         if (!enabled) return 0
         val id = sampleIds[key] ?: return 0
@@ -126,6 +139,7 @@ class CombatAudioEngine(private val context: Context) {
     }
 
     /** Random variant, never the same as the previous pick for this group of variants. */
+    @Synchronized
     fun pick(variants: List<String>): String? {
         if (variants.isEmpty()) return null
         if (variants.size == 1) return variants[0]
@@ -140,6 +154,7 @@ class CombatAudioEngine(private val context: Context) {
     private fun jitter(amount: Float): Float = 1f + (rng.nextFloat() * 2f - 1f) * amount
 
     /** Accepted shot. [acceptedAtMs] is the uptime when the state machine accepted the shot. */
+    @Synchronized
     fun fire(profile: WeaponAudioProfile, sustainIndex: Int, acceptedAtMs: Long = SystemClock.uptimeMillis()) {
         val key = pick(profile.fire) ?: return
         // Overlapping full-auto voices share headroom (1/sqrt(n)) so sustained fire cannot clip.
@@ -164,6 +179,7 @@ class CombatAudioEngine(private val context: Context) {
         pick(profile.casings)?.let { play(it, 0.22f, Group.HANDLING, pan = 0.35f, rate = jitter(0.05f)) }
     }
 
+    @Synchronized
     fun reloadStage(profile: WeaponAudioProfile, stage: ReloadStage, shellIndex: Int = 0) {
         val key = profile.reloadKey(stage, shellIndex) ?: return
         val vol = when (stage) {
@@ -179,6 +195,7 @@ class CombatAudioEngine(private val context: Context) {
     }
 
     /** Silences any reload sound still ringing (reload cancelled, match ended, death). */
+    @Synchronized
     fun stopReload() {
         while (reloadStreams.isNotEmpty()) runCatching { pool.stop(reloadStreams.removeFirst()) }
         voices.getValue(Group.RELOAD).clear()
@@ -208,7 +225,7 @@ class CombatAudioEngine(private val context: Context) {
     fun hitConfirm() { play(AudioAssetRegistry.HIT_TICK, 0.42f, Group.FEEDBACK) }
     fun eliminationCue() { play(AudioAssetRegistry.KILL, 0.75f, Group.FEEDBACK) }
     fun blockedCue() { play(AudioAssetRegistry.BLOCKED, 0.5f, Group.FEEDBACK) }
-    fun damageCue(pan: Float = 0f) { play(AudioAssetRegistry.DAMAGE, 0.8f, Group.FEEDBACK, pan) }
+    fun damageCue(pan: Float = 0f) { play(AudioAssetRegistry.DAMAGE, 0.55f, Group.FEEDBACK, pan) }
 
     fun pauseAll() { runCatching { pool.autoPause() } }
     fun resumeAll() { runCatching { pool.autoResume() } }

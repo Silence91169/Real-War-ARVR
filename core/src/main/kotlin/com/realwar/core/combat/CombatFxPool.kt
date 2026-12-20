@@ -63,6 +63,14 @@ class CombatFxPool(val capacity: Int = 256) {
         return c
     }
 
+    /** True when at least one effect is still within its lifetime at [now] (early exit). */
+    fun hasAlive(now: Long): Boolean {
+        for (i in 0 until capacity) {
+            if (kind[i] != null) { val age = now - t0[i]; if (age >= 0 && age <= life[i]) return true }
+        }
+        return false
+    }
+
     fun clear() { for (i in 0 until capacity) kind[i] = null }
 
     /** Narrow tapered streak from the muzzle towards the impact point. */

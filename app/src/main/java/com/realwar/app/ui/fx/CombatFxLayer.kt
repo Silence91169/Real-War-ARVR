@@ -50,7 +50,14 @@ object FxQuality {
 fun CombatFxLayer(pool: CombatFxPool, modifier: Modifier = Modifier) {
     var frame by remember { mutableLongStateOf(0L) }
     LaunchedEffect(pool) {
-        while (true) withFrameMillis { frame = it }
+        // Invalidate the canvas only while effects are alive (plus one frame to clear the last
+        // one), so an idle combat screen does not redraw this layer every frame.
+        var wasAlive = false
+        while (true) withFrameMillis {
+            val alive = pool.hasAlive(SystemClock.uptimeMillis())
+            if (alive || wasAlive) frame = it
+            wasAlive = alive
+        }
     }
     Canvas(modifier) {
         @Suppress("UNUSED_EXPRESSION") frame

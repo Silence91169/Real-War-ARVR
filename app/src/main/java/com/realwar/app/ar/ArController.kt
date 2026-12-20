@@ -231,6 +231,7 @@ class ArController(
     // Client-side trigger prediction between host snapshots (reset whenever a game_state arrives).
     private var predictedAmmoLeft: Int = -1
     private var predictedReloadEndHostNs: Long = 0L
+    private var predictedAtHostNs: Long = 0L
     // Press-and-hold FIRE (full-auto weapons only). Main-thread repeat; never across a reload.
     @Volatile private var triggerHeld: Boolean = false
     private val triggerRepeat = object : Runnable {
@@ -268,7 +269,7 @@ class ArController(
         return if (matchRunning && self != null) Weapons.byIndex(self.weaponId) else settings.weapon
     }
 
-    private val arMuzzle: Pair<Float, Float> get() = if (settings.showGunInAr) 0.60f to 0.80f else 0.62f to 1.02f
+    private val arMuzzle: Pair<Float, Float> get() = if (settings.showGunInAr) com.realwar.app.combat.MuzzleTracker.resolve(0.60f, 0.80f) else 0.62f to 1.02f
 
     private fun shotVisual(distanceM: Float = 4f) =
         com.realwar.app.combat.ShotVisual(arMuzzle.first, arMuzzle.second, 0.5f, 0.5f, distanceM)
@@ -1216,6 +1217,7 @@ class ArController(
             if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
                 predictedAmmoLeft = clientKnownAmmo - 1
                 ammoAfter = predictedAmmoLeft
+                predictedAtHostNs = nowHost
                 // Only predict an auto-reload when spare rounds remain (finite reserve can be empty).
                 if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
                     predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
@@ -1315,6 +1317,7 @@ class ArController(
             if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
                 predictedAmmoLeft = clientKnownAmmo - 1
                 ammoAfter = predictedAmmoLeft
+                predictedAtHostNs = nowHost
                 if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
                     predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
                 }
@@ -1422,6 +1425,12 @@ class ArController(
             }
         } else {
             r.broadcastControl("reload")
+            // Start the reload presentation now instead of one snapshot later; the host still
+            // decides (a refused request expires after ClientPrediction.GRACE_NS).
+            if (self.reserveAmmo != 0 && predictedReloadEndHostNs <= nowHost) {
+                predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
+                predictedAtHostNs = nowHost
+            }
             publishState()
         }
     }
@@ -1636,8 +1645,14 @@ class ArController(
                     val prev = gameSnapshot
                     gameSnapshot = snap
                     recordCareerIfEnded(snap)
-                    predictedAmmoLeft = -1
-                    predictedReloadEndHostNs = 0L
+                    // Keep a young local prediction when this snapshot predates our last shot or
+                    // reload request (see ClientPrediction); the host stays authoritative.
+                    val selfSnap = snap.players.firstOrNull { it.id == local }
+                    val kept = if (selfSnap == null || !selfSnap.alive || snap.phase != GamePhase.PLAYING || lastMatchSequenceForSound != snap.matchSequence) ClientPrediction.NONE
+                        else ClientPrediction(predictedAmmoLeft, predictedReloadEndHostNs, predictedAtHostNs)
+                            .reconcile(selfSnap.ammoLeft, selfSnap.reloadEndHostNs, r.localNowHostSynced())
+                    predictedAmmoLeft = kept.ammoLeft
+                    predictedReloadEndHostNs = kept.reloadEndHostNs
                     matchRunning = true
                     val seqChanged = lastMatchSequenceForSound != snap.matchSequence
                     if ((!prevRunning || seqChanged) && snap.phase == GamePhase.PLAYING) {

@@ -638,8 +638,10 @@ class SoloMatchController(
             }
         }
         // Audiovisual pipeline: muzzle/tracer/recoil for the accepted shot, then impact + confirm.
+        // Rendered barrel position when the 3D gun reported one this frame; fixed anchors otherwise.
+        val muzzle = com.realwar.app.combat.MuzzleTracker.resolve(if (aiming) 0.462f else 0.545f, if (aiming) 0.648f else 0.655f)
         val visual = ShotVisual(
-            muzzleX = if (aiming) 0.462f else 0.545f, muzzleY = if (aiming) 0.648f else 0.655f,
+            muzzleX = muzzle.first, muzzleY = muzzle.second,
             endX = 0.5f, endY = 0.47f,
             distanceM = resolution.targetDistanceMeters ?: missFloorDistance(),
         )

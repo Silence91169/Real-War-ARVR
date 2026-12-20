@@ -212,6 +212,63 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
         floatArrayOf(0.98f, 0.008f, -0.068f, -4f, -1f, 0f, 1.03f),
         floatArrayOf(1.00f, 0.000f, 0.000f, 0f, 0f, 0f, 1.00f),
     )
+    // ---- Separate "magazine" node (12 of the 15 armory models have one): cosmetic drop/insert
+    // synced to the reload stage fractions (MagazineChoreography). Models without the node, tube-fed
+    // shotguns and the revolver keep the whole-gun choreography only.
+    private var magEntity = 0
+    private var magAction = com.realwar.core.combat.ReloadAction.MAGAZINE
+    private val magRest = FloatArray(16)
+    private val magWork = FloatArray(16)
+    private var magDropM = 0f
+    private var magLastDrop = -1f
+    private var magLastVisible = true
+
+    private fun setupMagazine(a: FilamentAsset, path: String) {
+        magEntity = 0
+        magLastDrop = -1f
+        magLastVisible = true
+        val e = runCatching { a.getFirstEntityByName("magazine") }.getOrDefault(0)
+        if (e == 0) return
+        val spec = com.realwar.app.data.Weapons.all.firstOrNull { weaponModelAsset(it.id) == path } ?: return
+        if (spec.reloadAction != com.realwar.core.combat.ReloadAction.MAGAZINE &&
+            spec.reloadAction != com.realwar.core.combat.ReloadAction.BOX_MAGAZINE) return
+        val tm = engine.transformManager
+        val ti = tm.getInstance(e)
+        if (ti == 0) return
+        tm.getTransform(ti, magRest)
+        val rm = engine.renderableManager
+        val ri = rm.getInstance(e)
+        var height = 0.1f
+        if (ri != 0) {
+            val box = com.google.android.filament.Box()
+            rm.getAxisAlignedBoundingBox(ri, box)
+            height = box.halfExtent[1] * 2f
+        }
+        magDropM = maxOf(height * 1.4f + 0.03f, 0.12f)
+        magAction = spec.reloadAction
+        magEntity = e
+    }
+
+    private fun applyMagazine(reloadActive: Boolean, p: Float) {
+        val e = magEntity
+        if (e == 0) return
+        val pose = com.realwar.core.combat.MagazineChoreography.pose(magAction, if (reloadActive) p else 0f)
+        if (pose.drop == magLastDrop && pose.visible == magLastVisible) return
+        val tm = engine.transformManager
+        val ti = tm.getInstance(e)
+        if (ti == 0) return
+        System.arraycopy(magRest, 0, magWork, 0, 16)
+        magWork[13] -= pose.drop * magDropM // column-major: [12..14] = translation; model is Y-up
+        tm.setTransform(ti, magWork)
+        if (pose.visible != magLastVisible) {
+            val rm = engine.renderableManager
+            val ri = rm.getInstance(e)
+            if (ri != 0) rm.setLayerMask(ri, 0xff, if (pose.visible) 0xff else 0x00)
+        }
+        magLastDrop = pose.drop
+        magLastVisible = pose.visible
+    }
+
     private val vmRestX = 0.605f
     private val vmRestY = 0.705f
     private val vmBaseYawLeft = 18f
@@ -481,10 +538,12 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
             scene.removeEntities(prev.entities)
             StageCore.destroyAsset(prev)
             asset = null
+            magEntity = 0
         }
         val a = StageCore.createAsset(context, path)
         if (a == null) { Log.e("Stage3D", "createAsset returned null for $path"); return }
         asset = a
+        if (mode == Mode.VIEWMODEL) setupMagazine(a, path) else magEntity = 0
         Log.i("Stage3D", "asset loaded renderables=${a.renderableEntities.size} bbox center=${a.boundingBox.center.contentToString()} half=${a.boundingBox.halfExtent.contentToString()}")
         scene.addEntities(a.entities)
         val bb = a.boundingBox
@@ -549,7 +608,23 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
             camera.lookAt(ex, ey, ez, cx.toDouble(), cy.toDouble(), cz.toDouble(), 0.0, 1.0, 0.0)
         } else {
             applyViewmodelCamera()
+            reportMuzzle()
         }
+    }
+
+    private val muzzleView = DoubleArray(16)
+    private val muzzleProj = DoubleArray(16)
+
+    /** Bore axis is model +Z through x = y = 0 (tools/ui3d); the muzzle is the front of the bbox. */
+    private fun reportMuzzle() {
+        val a = asset ?: return
+        if (!running || released) return
+        val bb = a.boundingBox
+        val mz = (bb.center[2] + bb.halfExtent[2]).toDouble()
+        camera.getViewMatrix(muzzleView)
+        camera.getProjectionMatrix(muzzleProj)
+        val s = com.realwar.app.combat.MuzzleTracker.project(muzzleView, muzzleProj, 0.0, 0.0, mz) ?: return
+        com.realwar.app.combat.MuzzleTracker.report(s.first, s.second)
     }
 
     /**
@@ -732,6 +807,7 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
             val now = SystemClock.uptimeMillis()
             val rl = vmReloadState(now)
             val reloading = rl.active && rl.p > 0f && rl.p < 1f
+            applyMagazine(rl.active, rl.p)
             val equip = smooth(vmEquipProgress(now))
             val wantAds = vmAiming && !reloading && equip >= 0.6f
             if (wantAds) {
@@ -809,6 +885,7 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
     fun release() {
         if (released) return
         released = true
+        if (mode == Mode.VIEWMODEL) com.realwar.app.combat.MuzzleTracker.clear()
         stopLoop()
         runCatching { uiHelper.detach() }
         swapChain?.let { runCatching { engine.destroySwapChain(it) } }
@@ -818,6 +895,7 @@ class WeaponStageView(context: Context) : TextureView(context), UiHelper.Rendere
             runCatching { scene.removeEntities(a.entities) }
             StageCore.destroyAsset(a)
             asset = null
+            magEntity = 0
         }
         lightEntities.forEach { e ->
             runCatching { scene.removeEntity(e) }

@@ -512,9 +512,11 @@ class DroneSoloController(
         for (e in events) {
             if (e !is com.realwar.core.combat.CombatEvent.ShotFired) continue
             val o = out?.takeIf { it.shotId == e.shotId }
+            val muzzle = if (!graph.settings.showGunInAr) 0.62f to 1.02f
+                else com.realwar.app.combat.MuzzleTracker.resolve(if (aiming) 0.50f else 0.555f, if (aiming) 0.72f else 0.80f)
             val visual = com.realwar.app.combat.ShotVisual(
-                muzzleX = if (!graph.settings.showGunInAr) 0.62f else if (aiming) 0.50f else 0.555f,
-                muzzleY = if (!graph.settings.showGunInAr) 1.02f else if (aiming) 0.72f else 0.80f,
+                muzzleX = muzzle.first,
+                muzzleY = muzzle.second,
                 endX = o?.impactNx ?: 0.5f, endY = o?.impactNy ?: 0.5f,
                 distanceM = o?.hitDistanceM?.takeIf { it.isFinite() } ?: 6f,
             )
