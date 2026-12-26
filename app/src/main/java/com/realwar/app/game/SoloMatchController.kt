@@ -4,6 +4,17 @@ import android.content.Context
 import android.os.SystemClock
 import com.realwar.app.R
 import com.realwar.app.audio.SoundEngine
+import com.realwar.app.combat.CombatPresenter
+import com.realwar.app.combat.ShotVisual
+import com.realwar.app.ui.gl.weaponEquipMs
+import com.realwar.core.combat.CombatEvent
+import com.realwar.core.combat.CombatIdSource
+import com.realwar.core.combat.ImpactMaterial
+import com.realwar.core.combat.ReloadStage
+import com.realwar.core.combat.ShotGate
+import com.realwar.core.combat.ShotResolution
+import com.realwar.core.combat.ShotResultKind
+import com.realwar.core.combat.WeaponStateMachine
 import com.realwar.app.data.AppSettings
 import com.realwar.app.data.SoloRunRecord
 import com.realwar.app.data.TelemetryStore
@@ -186,12 +197,19 @@ class SoloMatchController(
     private var pitch = 0f
     private var matchEndedHandled = false
     private var targetId: Int? = null
-    private var ammoLeft: Int = weapon.magSize
-    private var reloadEndNs: Long = 0L
-    private var reloadStartedAtMs: Long = 0L
+    /** Authoritative weapon state (ammo, fire mode, cycle, staged reload) — shared core machine. */
+    private val combatIds = CombatIdSource()
+    private val gun = WeaponStateMachine(weapon.combatConfig(weaponEquipMs(weapon.id)), combatIds)
+    /** Single audiovisual pipeline for every accepted shot / reload / impact. */
+    val combat = CombatPresenter(weapon, sound).also { it.preload(); it.fx.quality = com.realwar.app.ui.fx.FxQuality.detect(context) }
+    private val ammoLeft: Int get() = gun.mag
     private var reloadCount: Int = 0
-    private var reloadWasEmpty: Boolean = false
-    @Volatile private var triggerHeld: Boolean = false
+    /** Engine shot sequence authorised by the gate for the shot the machine is about to accept. */
+    private var authorizedSeq = 0
+    private val engineGate = ShotGate {
+        val seq = (engine.player(1)?.shotsFired ?: 0) + 1
+        if (engine.tryFire(1, seq, now())) { authorizedSeq = seq; true } else false
+    }
     private var aiming: Boolean = false
 
     private val _state = MutableStateFlow(SoloUiState())
@@ -234,12 +252,10 @@ class SoloMatchController(
         matchEndedHandled = false
         runRecorded = false
         lastPlayerAlive = true
-        ammoLeft = weapon.magSize
-        reloadEndNs = 0L
-        reloadStartedAtMs = 0L
+        combat.stopTransient()
+        gun.refill(ms())
+        combat.onEvents(gun.equip(ms()))
         reloadCount = 0
-        reloadWasEmpty = false
-        triggerHeld = false
         aiming = false
         aiming = false
         feed.clear()
@@ -270,6 +286,7 @@ class SoloMatchController(
     }
 
     private fun now(): Long = SystemClock.elapsedRealtimeNanos()
+    private fun ms(): Long = SystemClock.uptimeMillis()
 
     fun onLookDrag(dx: Float, dy: Float) {
         val s = _state.value
@@ -283,7 +300,7 @@ class SoloMatchController(
     /** Aim/ADS hold. Ignored while reloading, dead, paused or outside a live match. */
     fun setAiming(value: Boolean) {
         val s = _state.value
-        aiming = value && reloadEndNs == 0L && s.playerAlive && s.phase == GamePhase.PLAYING && !s.paused
+        aiming = value && !gun.reloading && s.playerAlive && s.phase == GamePhase.PLAYING && !s.paused
     }
 
     /**
@@ -292,14 +309,14 @@ class SoloMatchController(
      * death or end clears the held state so a finger held across a reload never auto-fires.
      */
     fun setTriggerHeld(held: Boolean) {
-        if (!weapon.autoFire) { triggerHeld = false; return }
-        if (!held) { triggerHeld = false; return }
-        val s = _state.value
-        if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive || reloadEndNs > now()) {
-            triggerHeld = false; return
+        if (!held) {
+            gun.triggerUp(ms())
+            combat.onTriggerReleased()
+            return
         }
-        triggerHeld = true
-        fire()
+        val s = _state.value
+        if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive) return
+        handleGunEvents(gun.triggerDown(ms(), engineGate))
     }
 
     fun togglePause() {
@@ -308,6 +325,8 @@ class SoloMatchController(
         val t = now()
         if (!s.paused) {
             pausedAtNs = t
+            gun.pause(ms())
+            combat.stopTransient()
             _state.value = s.copy(paused = true)
         } else {
             val delta = (t - pausedAtNs).coerceAtLeast(0L)
@@ -317,11 +336,7 @@ class SoloMatchController(
             // not advance bot strafe phases by up to its dt clamp after resume.
             botSims.forEach { if (it.nextFireNs > 0) it.nextFireNs += delta }
             lastPoseNs += delta
-            if (reloadEndNs > 0L) {
-                reloadEndNs += delta
-                reloadStartedAtMs += delta / 1_000_000L
-            }
-            triggerHeld = false
+            gun.resume(ms())
             if (lastTelemetryNs > 0L) lastTelemetryNs += delta
             lastTickNs = t
             pausedAtNs = 0L
@@ -408,33 +423,24 @@ class SoloMatchController(
             }
             GamePhase.PLAYING -> {
                 updateBotPoses(t)
-                if (reloadEndNs > 0L && t >= reloadEndNs) {
-                    reloadEndNs = 0L
-                    reloadStartedAtMs = 0L
-                    reloadWasEmpty = false
-                    ammoLeft = weapon.magSize
-                    sound.respawn()
-                }
                 engine.tick(t)
                 val aliveNow = engine.player(1)?.alive ?: false
                 if (aliveNow && !lastPlayerAlive) {
                     // Respawn: fresh magazine, cancel any reload that was running when eliminated,
                     // and give bots a new grace window so respawns are not instant volleys.
-                    reloadEndNs = 0L
-                    reloadStartedAtMs = 0L
-                    reloadWasEmpty = false
-                    triggerHeld = false
                     aiming = false
-                    ammoLeft = weapon.magSize
+                    gun.refill(ms())
                     botSims.forEach { it.nextFireNs = t + RESPAWN_GRACE_NS + (rng.nextFloat() * RESPAWN_GRACE_JITTER_NS).toLong() }
                     sound.respawn()
                 }
-                lastPlayerAlive = aliveNow
-                // Full-auto hold: repeat at the engine's cooldown cadence; never across a reload.
-                if (triggerHeld) {
-                    if (!weapon.autoFire || reloadEndNs > 0L || engine.player(1)?.alive != true) triggerHeld = false
-                    else fire()
+                if (!aliveNow && lastPlayerAlive) {
+                    // Eliminated: stop firing, cancel any reload (ammo unchanged until respawn refill).
+                    combat.onEvents(gun.disable(ms()))
+                    combat.stopTransient()
                 }
+                lastPlayerAlive = aliveNow
+                // Weapon timers: held repeat-fire at the weapon cycle, burst rounds, staged reload.
+                if (aliveNow) handleGunEvents(gun.tick(ms(), engineGate))
                 botFireTick(t)
                 collectEngineEvents(t)
                 if (engine.phase == GamePhase.ENDED) handleMatchEnd(t)
@@ -542,41 +548,50 @@ class SoloMatchController(
         return best
     }
 
-    private fun beginReload(t: Long, empty: Boolean) {
-        reloadEndNs = t + weapon.reloadMs * 1_000_000L
-        reloadStartedAtMs = SystemClock.uptimeMillis()
-        reloadCount++
-        reloadWasEmpty = empty
-        // Reload start always drops ADS and clears any held FIRE state (no latched trigger).
-        aiming = false
-        triggerHeld = false
-    }
-
-    /** Manual reload: blocked while paused, dead, already reloading or with a full magazine. */
+    /** Manual reload: ignored while paused, dead, already reloading or with a full magazine. */
     fun reload() {
         val s = _state.value
         if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive) return
-        val t = now()
-        if (reloadEndNs > t || ammoLeft >= weapon.magSize) return
-        beginReload(t, empty = false)
-        sound.uiTap()
-        publish(t)
+        handleGunEvents(gun.requestReload(ms()))
+        publish(now())
     }
 
-    /** Player trigger pull. Geometry-only training (no detector/depth veto); every shot is logged. */
+    /** Routes weapon-state events: audio/visual pipeline, HUD reload state, hit resolution per shot. */
+    private fun handleGunEvents(events: List<CombatEvent>) {
+        if (events.isEmpty()) return
+        combat.onEvents(events)
+        for (e in events) {
+            when (e) {
+                is CombatEvent.ShotFired -> resolvePlayerShot(e)
+                is CombatEvent.Reload -> if (e.stage == ReloadStage.START) {
+                    reloadCount++
+                    // Reload start always drops ADS.
+                    aiming = false
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** Distance along the aim ray to the sim arena floor (eye height 1.5 m), or +inf when aiming level/up. */
+    private fun missFloorDistance(): Float {
+        val dy = cameraPose().forward.y
+        return if (dy < -0.02f) (1.5f / -dy) else Float.POSITIVE_INFINITY
+    }
+
+    /** Single trigger press (non-hold callers). */
     fun fire() {
         val s = _state.value
-        if (s.paused || s.phase != GamePhase.PLAYING) return
+        if (s.paused || s.phase != GamePhase.PLAYING || !s.playerAlive) return
+        handleGunEvents(gun.triggerDown(ms(), engineGate))
+        gun.triggerUp(ms())
+    }
+
+    /** Geometry-only training resolution of one accepted shot (no detector/depth veto); logged. */
+    private fun resolvePlayerShot(fired: CombatEvent.ShotFired) {
+        val s = _state.value
         val t = now()
-        if (reloadEndNs > 0L) return
-        if (ammoLeft <= 0) {
-            beginReload(t, empty = true)
-            sound.uiTap(); publish(t); return
-        }
-        val seq = (engine.player(1)?.shotsFired ?: s.shotsFired) + 1
-        if (!engine.tryFire(1, seq, t)) return
-        ammoLeft--
-        if (ammoLeft <= 0) beginReload(t, empty = true)
+        val seq = authorizedSeq
         val startNs = now()
         val cam = CameraModel(cameraPose(), cameraIntrinsics)
         val nowRecords = botSims.associate { it.id to it.history.snapshot() }
@@ -596,7 +611,6 @@ class SoloMatchController(
         val feedbackMs = (now() - startNs) / 1_000_000f
         val soloResolution = resolution
 
-        sound.fire()
         var marker: HitMarkerKind? = null
         var markerTarget: Int? = null
         var feedText: String? = null
@@ -620,10 +634,32 @@ class SoloMatchController(
                     else -> "HIT $name  -${apply.damage}"
                 }
                 feedTone = if (apply.eliminated) FeedTone.KILL else FeedTone.HIT
-                if (apply.eliminated) sound.elimination() else sound.hitConfirm()
                 lastStreakTitle = if (apply.eliminated) GameEngine.killstreakTitle(apply.streak) else null
             }
         }
+        // Audiovisual pipeline: muzzle/tracer/recoil for the accepted shot, then impact + confirm.
+        // Rendered barrel position when the 3D gun reported one this frame; fixed anchors otherwise.
+        val muzzle = com.realwar.app.combat.MuzzleTracker.resolve(if (aiming) 0.462f else 0.545f, if (aiming) 0.648f else 0.655f)
+        val visual = ShotVisual(
+            muzzleX = muzzle.first, muzzleY = muzzle.second,
+            endX = 0.5f, endY = 0.47f,
+            distanceM = resolution.targetDistanceMeters ?: missFloorDistance(),
+        )
+        combat.onShotFired(fired, visual)
+        val kind = when {
+            marker == HitMarkerKind.KILL -> ShotResultKind.ELIMINATION
+            marker == HitMarkerKind.HIT -> ShotResultKind.TARGET_HIT
+            resolution.verdict == Verdict.HIT -> ShotResultKind.BLOCKED // geometric hit refused by rules (spawn shield)
+            else -> ShotResultKind.MISS
+        }
+        combat.onShotResolved(
+            ShotResolution(
+                shotId = fired.shotId, kind = kind, targetMaterial = ImpactMaterial.ARMOR,
+                // The sim arena floor is a known virtual surface; shots into open space hit nothing.
+                missSurface = if (missFloorDistance() < 40f) ImpactMaterial.CONCRETE else null,
+            ),
+            visual,
+        )
         feedText?.let { addFeed(it, feedTone) }
         if (engineAccepted) lastStreakTitle?.let { addFeed(it, FeedTone.KILL) }
         telemetry.logShot(
@@ -699,11 +735,11 @@ class SoloMatchController(
             shotsHit = player?.shotsHit ?: 0,
             ammoLeft = ammoLeft,
             magSize = weapon.magSize,
-            reloadingFraction = if (reloadEndNs > t) ((reloadEndNs - t).toFloat() / (weapon.reloadMs * 1_000_000f)).coerceIn(0f, 1f) else 0f,
-            reloadStartedAtMs = if (reloadEndNs > t) reloadStartedAtMs else 0L,
-            reloadDurationMs = weapon.reloadMs,
+            reloadingFraction = if (gun.reloading) (1f - gun.reloadProgress(ms())).coerceIn(0f, 1f) else 0f,
+            reloadStartedAtMs = if (gun.reloading) gun.reloadStartMs else 0L,
+            reloadDurationMs = if (gun.reloading) gun.reloadDurationMs else weapon.reloadMs,
             reloadCount = reloadCount,
-            reloadWasEmpty = if (reloadEndNs > t) reloadWasEmpty else false,
+            reloadWasEmpty = gun.reloading && gun.reloadWasEmpty,
             aiming = aiming,
             weaponName = weapon.name,
         )
@@ -712,6 +748,8 @@ class SoloMatchController(
     private fun handleMatchEnd(t: Long) {
         if (matchEndedHandled) return
         matchEndedHandled = true
+        combat.onEvents(gun.disable(ms()))
+        combat.stopTransient()
         val snap = engine.snapshot(t)
         sound.matchEnd()
         val won = snap.winnerPlayerId == 1
@@ -773,6 +811,8 @@ class SoloMatchController(
     }
 
     fun dispose() {
+        combat.stopTransient()
+        gun.disable(ms())
         // "BANK & EXIT" from the pause sheet promises the current run is saved to local standings;
         // persist a partial run if the player leaves mid-match (before the natural match end).
         if (!runRecorded && !matchEndedHandled && engine.phase == GamePhase.PLAYING) {

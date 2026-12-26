@@ -1,5 +1,8 @@
 package com.realwar.app.drone
 
+import com.realwar.core.combat.CombatEvent
+import com.realwar.core.combat.ReloadStage
+import com.realwar.core.combat.WeaponStateMachine
 import com.realwar.core.math.CameraModel
 import com.realwar.core.math.Vec3
 import kotlin.math.PI
@@ -67,10 +70,13 @@ class DroneSoloSim(val config: DroneSoloConfig) {
     private var nextActorId = 1
     private var nextReinforceAtMs = 0L
 
-    private var ammoLeft = weapon.magSize
-    private var reloading = false
-    private var reloadStartMs = 0L
-    private var reloadEndMs = 0L
+    /** Shared weapon state machine: magazine, staged reload, shot ids (sim time domain). */
+    private var gun = WeaponStateMachine(weapon.combatConfig())
+    private val pendingEvents = ArrayList<CombatEvent>()
+    private val ammoLeft: Int get() = gun.mag
+    private val reloading: Boolean get() = gun.reloading
+    private val reloadStartMs: Long get() = gun.reloadStartMs
+    private val reloadEndMs: Long get() = gun.reloadStartMs + gun.reloadDurationMs
     private var cooldownEndMs = 0L
     private var aiming = false
     private var shotsFired = 0
@@ -112,8 +118,7 @@ class DroneSoloSim(val config: DroneSoloConfig) {
         timeAccumMs = 0f
         score = 0
         health = START_HEALTH
-        ammoLeft = weapon.magSize
-        reloading = false
+        gun.refill(0L)
         cooldownEndMs = 0L
         beginWaveLocked(1, camera)
         rebuild()
@@ -140,10 +145,8 @@ class DroneSoloSim(val config: DroneSoloConfig) {
         timeAccumMs -= whole
         simTimeMs += whole
 
-        if (reloading && simTimeMs >= reloadEndMs) {
-            reloading = false
-            ammoLeft = weapon.magSize
-        }
+        // Staged reload (START / MAG_OUT / MAG_IN / CHAMBER / COMPLETE) on the sim clock.
+        pendingEvents += gun.tick(simTimeMs)
 
         if (phase == DroneSoloPhase.INTERMISSION) {
             if (simTimeMs >= intermissionEndMs) {
@@ -187,6 +190,7 @@ class DroneSoloSim(val config: DroneSoloConfig) {
         }
 
         if (playerDied) {
+            pendingEvents += gun.disable(simTimeMs)
             phase = DroneSoloPhase.ENDED
             endedAtMs = simTimeMs
             lastWaveBonus = 0
@@ -203,8 +207,9 @@ class DroneSoloSim(val config: DroneSoloConfig) {
     fun fire(camera: CameraModel): FireOutcome {
         if (phase != DroneSoloPhase.PLAYING) return FireOutcome(fired = false)
         this.camera = camera
-        if (reloading) {
+        if (reloading && !(gun.config.incrementalReload && ammoLeft > 0)) {
             dryFireAtMs = simTimeMs
+            pendingEvents += gun.triggerDown(simTimeMs); gun.triggerUp(simTimeMs)
             rebuild()
             return FireOutcome(fired = false, dryFire = true)
         }
@@ -212,14 +217,17 @@ class DroneSoloSim(val config: DroneSoloConfig) {
             rebuild()
             return FireOutcome(fired = false)
         }
-        if (ammoLeft <= 0) {
-            startReloadLocked()
+        val events = gun.triggerDown(simTimeMs)
+        gun.triggerUp(simTimeMs)
+        pendingEvents += events
+        val shot = events.firstOrNull { it is CombatEvent.ShotFired } as CombatEvent.ShotFired?
+        val autoReload = events.any { it is CombatEvent.Reload && it.stage == ReloadStage.START }
+        if (shot == null) {
             dryFireAtMs = simTimeMs
             rebuild()
-            return FireOutcome(fired = false, dryFire = true, reloadStarted = true)
+            return FireOutcome(fired = false, dryFire = true, reloadStarted = autoReload)
         }
 
-        ammoLeft -= 1
         shotsFired += 1
         val shotIndex = shotsFired
         lastShotAtMs = simTimeMs
@@ -295,11 +303,9 @@ class DroneSoloSim(val config: DroneSoloConfig) {
             lastHit = null
         }
 
-        var reloadStarted = false
-        if (ammoLeft == 0 && (phase == DroneSoloPhase.PLAYING || phase == DroneSoloPhase.INTERMISSION)) {
-            startReloadLocked()
-            reloadStarted = true
-        }
+        // The machine auto-starts the reload on the last round (PLAYING / INTERMISSION only).
+        val reloadStarted = autoReload
+        val impact = lastHit?.takeIf { it.atSimMs == simTimeMs && didHit }
 
         rebuild()
         return FireOutcome(
@@ -311,14 +317,19 @@ class DroneSoloSim(val config: DroneSoloConfig) {
             scoreGain = totalGain,
             reloadStarted = reloadStarted,
             dryFire = false,
+            shotId = shot.shotId,
+            impactNx = impact?.nx ?: 0.5f,
+            impactNy = impact?.ny ?: 0.5f,
+            hitDistanceM = hit?.let { (it.point - camera.pose.position).length() } ?: Float.NaN,
         )
     }
 
     /** Manual reload. Returns true when a reload actually started. */
     fun reload(): Boolean {
         if (phase != DroneSoloPhase.PLAYING && phase != DroneSoloPhase.INTERMISSION) return false
-        if (reloading || ammoLeft >= weapon.magSize) return false
-        startReloadLocked()
+        val ev = gun.requestReload(simTimeMs)
+        if (ev.isEmpty()) return false
+        pendingEvents += ev
         rebuild()
         return true
     }
@@ -348,10 +359,8 @@ class DroneSoloSim(val config: DroneSoloConfig) {
         actors.clear()
         nextActorId = 1
         nextReinforceAtMs = 0L
-        ammoLeft = weapon.magSize
-        reloading = false
-        reloadStartMs = 0L
-        reloadEndMs = 0L
+        gun = WeaponStateMachine(weapon.combatConfig())
+        pendingEvents.clear()
         cooldownEndMs = 0L
         aiming = false
         shotsFired = 0
@@ -439,10 +448,12 @@ class DroneSoloSim(val config: DroneSoloConfig) {
         waveRemainingToSpawn = (waveRemainingToSpawn - 1).coerceAtLeast(0)
     }
 
-    private fun startReloadLocked() {
-        reloading = true
-        reloadStartMs = simTimeMs
-        reloadEndMs = simTimeMs + weapon.reloadMs.coerceAtLeast(1L)
+    /** Weapon events produced since the last call (reload stages, clicks, shots) for the AV pipeline. */
+    fun drainCombatEvents(): List<CombatEvent> {
+        if (pendingEvents.isEmpty()) return emptyList()
+        val out = ArrayList(pendingEvents)
+        pendingEvents.clear()
+        return out
     }
 
     private fun rebuild() {

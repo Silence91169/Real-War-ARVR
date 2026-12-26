@@ -231,6 +231,7 @@ class ArController(
     // Client-side trigger prediction between host snapshots (reset whenever a game_state arrives).
     private var predictedAmmoLeft: Int = -1
     private var predictedReloadEndHostNs: Long = 0L
+    private var predictedAtHostNs: Long = 0L
     // Press-and-hold FIRE (full-auto weapons only). Main-thread repeat; never across a reload.
     @Volatile private var triggerHeld: Boolean = false
     private val triggerRepeat = object : Runnable {
@@ -238,6 +239,130 @@ class ArController(
             if (!triggerHeld) return
             fire()
             if (triggerHeld) mainHandler.postDelayed(this, 18L)
+        }
+    }
+
+    // ---- Combat feedback (audio, tracers, muzzle flash, impacts, staged reload audio). Ammo and
+    // reload stay host-authoritative (GameEngine); this layer only presents what was accepted.
+    /** Shared effect pool: ArScreen draws it, every weapon's presenter writes into it. */
+    val combatFx = com.realwar.core.combat.CombatFxPool().also { it.quality = com.realwar.app.ui.fx.FxQuality.detect(context) }
+    @Volatile private var combatPresenter: com.realwar.app.combat.CombatPresenter? = null
+    private val combatIds = com.realwar.core.combat.CombatIdSource()
+    private var combatSustain = 0
+    private val shotIdBySeq = LinkedHashMap<Int, Long>()
+    private var arReloadTimeline: com.realwar.core.combat.ReloadTimeline? = null
+    private var arReloadEndKey = 0L
+    private var combatTickRunning = false
+    private var lastPresentedShotMs = 0L
+
+    /** Presenter for the weapon this phone is using right now (match loadout, else settings). */
+    fun combat(): com.realwar.app.combat.CombatPresenter {
+        val spec = currentCombatSpec()
+        val cur = combatPresenter
+        if (cur != null && cur.spec.id == spec.id) return cur
+        cur?.stopTransient()
+        return com.realwar.app.combat.CombatPresenter(spec, sound, combatFx).also { it.preload(); combatPresenter = it }
+    }
+
+    private fun currentCombatSpec(): com.realwar.app.data.WeaponSpec {
+        val self = gameSnapshot?.players?.firstOrNull { it.id == (room?.localId ?: -1) }
+        return if (matchRunning && self != null) Weapons.byIndex(self.weaponId) else settings.weapon
+    }
+
+    private val arMuzzle: Pair<Float, Float> get() = if (settings.showGunInAr) com.realwar.app.combat.MuzzleTracker.resolve(0.60f, 0.80f) else 0.62f to 1.02f
+
+    private fun shotVisual(distanceM: Float = 4f) =
+        com.realwar.app.combat.ShotVisual(arMuzzle.first, arMuzzle.second, 0.5f, 0.5f, distanceM)
+
+    /** Accepted local trigger pull: ammo was already spent (host) or predicted (client). */
+    private fun presentShot(seq: Int, ammoAfter: Int) {
+        val c = combat()
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - lastPresentedShotMs > 250L) combatSustain = 0
+        lastPresentedShotMs = nowMs
+        val id = combatIds.nextShotId()
+        shotIdBySeq[seq] = id
+        while (shotIdBySeq.size > 64) shotIdBySeq.remove(shotIdBySeq.keys.first())
+        val e = com.realwar.core.combat.CombatEvent.ShotFired(
+            eventId = combatIds.nextEventId(), atMs = SystemClock.uptimeMillis(), weaponId = c.spec.id,
+            shotId = id, ammoAfter = ammoAfter, pellets = com.realwar.core.combat.CombatFxProfiles.pellets(c.spec.weaponClass),
+            burstIndex = 0, sustainIndex = combatSustain++,
+        )
+        c.onShotFired(e, shotVisual())
+        ensureCombatTick()
+    }
+
+    private fun presentDryFire() {
+        val c = combat()
+        c.onEvents(listOf(com.realwar.core.combat.CombatEvent.FireRejected(combatIds.nextEventId(), SystemClock.uptimeMillis(), c.spec.id, com.realwar.core.combat.FireRejectReason.EMPTY)))
+        ensureCombatTick()
+    }
+
+    /** Resolution of a local shot, once per (shot, channel): local verdict, host ack or claim reply. */
+    private fun presentResolution(seq: Int, kind: com.realwar.core.combat.ShotResultKind, distanceM: Float? = null) {
+        val id = shotIdBySeq[seq] ?: return
+        combat().onShotResolved(
+            com.realwar.core.combat.ShotResolution(id, kind, targetMaterial = com.realwar.core.combat.ImpactMaterial.ARMOR),
+            shotVisual(distanceM ?: 4f),
+        )
+    }
+
+    private fun stopCombatTransient() {
+        combatPresenter?.stopTransient()
+        arReloadTimeline = null
+        arReloadEndKey = 0L
+        combatSustain = 0
+    }
+
+    private fun ensureCombatTick() {
+        if (combatTickRunning) return
+        combatTickRunning = true
+        mainHandler.postDelayed(combatTick, 30L)
+    }
+
+    /**
+     * Follows this phone's authoritative reload window (host engine or client prediction) and
+     * plays its staged audio from one [ReloadTimeline] built on that window, so the sound always
+     * matches the HUD reload bar and the moment ammo refills. A window that disappears early
+     * (death, match end, room stop) silences the reload immediately.
+     */
+    private val combatTick = object : Runnable {
+        override fun run() {
+            combatTickRunning = false
+            if (destroyed) return
+            val r = room
+            val snap = gameSnapshot
+            val self = snap?.players?.firstOrNull { it.id == (r?.localId ?: -1) }
+            val nowHost = r?.localNowHostSynced() ?: SystemClock.elapsedRealtimeNanos()
+            val nowMs = SystemClock.uptimeMillis()
+            val active = matchRunning && self != null && self.alive && snap.phase == GamePhase.PLAYING && self.magSize > 0
+            val endNs = if (!active) 0L else maxOf(self!!.reloadEndHostNs, if (!roomIsHost) predictedReloadEndHostNs else 0L)
+            val c = combat()
+            if (active && endNs > nowHost) {
+                if (endNs != arReloadEndKey && arReloadTimeline == null) {
+                    val durMs = (self!!.reloadMs.takeIf { it > 0 } ?: c.spec.reloadMs).coerceAtLeast(1L)
+                    val startMs = nowMs + (endNs - nowHost) / 1_000_000L - durMs
+                    val wasEmpty = self.ammoLeft <= 0 || (predictedAmmoLeft == 0)
+                    arReloadTimeline = if (c.spec.reloadAction == com.realwar.core.combat.ReloadAction.TUBE_SHELLS) {
+                        val shells = (self.magSize - self.ammoLeft.coerceAtLeast(0)).coerceAtLeast(1)
+                        val per = (durMs * 2 / (shells * 2 + (if (wasEmpty) 1 else 0))).coerceAtLeast(1L)
+                        com.realwar.core.combat.ReloadTimeline.tube(startMs, per, shells, wasEmpty)
+                    } else com.realwar.core.combat.ReloadTimeline.magazine(c.spec.reloadAction, startMs, durMs, wasEmpty)
+                }
+                arReloadEndKey = endNs
+            } else if (arReloadTimeline != null && (!active || (arReloadEndKey - nowHost) > 150_000_000L)) {
+                // Window vanished before its end: cancelled (death / match end / stop).
+                c.onEvents(listOf(com.realwar.core.combat.CombatEvent.ReloadCancelled(combatIds.nextEventId(), nowMs, c.spec.id, self?.ammoLeft ?: 0)))
+                arReloadTimeline = null
+            }
+            arReloadTimeline?.let { tl ->
+                tl.drain(nowMs) { stage, at ->
+                    c.onEvents(listOf(com.realwar.core.combat.CombatEvent.Reload(combatIds.nextEventId(), at, c.spec.id, stage, self?.magSize ?: 0, self?.reserveAmmo ?: -1, tl.wasEmpty)))
+                }
+                if (tl.done) arReloadTimeline = null
+            }
+            if (!active && arReloadTimeline == null && !triggerHeld) return
+            ensureCombatTick()
         }
     }
 
@@ -385,6 +510,7 @@ class ArController(
                 }
             }
             acquireWakeLock()
+            mainHandler.post { sound.combat.resumeAll(); sound.enterCombat() }
             glView.onResume()
             startTickerLocked()
             publishState()
@@ -399,6 +525,7 @@ class ArController(
             stopTickerLocked()
             releaseWakeLock()
         }
+        mainHandler.post { stopCombatTransient(); sound.combat.pauseAll(); sound.exitCombat() }
     }
 
     fun destroy() {
@@ -406,6 +533,8 @@ class ArController(
             if (destroyed) return
             destroyed = true
             glView.onPause()
+            mainHandler.removeCallbacks(combatTick)
+            mainHandler.post { stopCombatTransient() }
             stopTickerLocked()
             if (externalSession != null) {
                 detachRoomSessionLocked(keepAlive = true)
@@ -1050,7 +1179,7 @@ class ArController(
                 val ps = e.player(pid)
                 if (ps != null && ps.magSize > 0) {
                     if (ps.reloadEndHostNs != 0L && nowHost < ps.reloadEndHostNs) { triggerHeld = false; addFeed("RELOADING…") }
-                    else if (ps.ammoLeft <= 0) { triggerHeld = false; addFeed("MAG EMPTY — RELOADING") }
+                    else if (ps.ammoLeft <= 0) { triggerHeld = false; presentDryFire(); addFeed("MAG EMPTY — RELOADING") }
                     publishState()
                 }
                 return
@@ -1065,6 +1194,7 @@ class ArController(
             if (known <= 0) {
                 triggerHeld = false
                 r.broadcastControl("reload")
+                presentDryFire()
                 addFeed("MAG EMPTY — RELOADING"); publishState(); return
             }
             clientKnownAmmo = known
@@ -1072,19 +1202,22 @@ class ArController(
         val seq = ++lastShotSeq
         lastLocalFireHostNs = nowHost
         firePulseAtMs = SystemClock.uptimeMillis()
-        sound.fire()
         val triggerElapsedNs = SystemClock.elapsedRealtimeNanos()
         val rayOrigin = cam.pose.position
         val rayDir = cam.pose.forward
         val weaponIndex = Weapons.indexOf(settings.weaponId)
+        var ammoAfter = 1
         if (matchRunning && roomIsHost) {
             // Successful tryFire also decrements the magazine / starts auto-reload: push the new
             // snapshot immediately so the host HUD and clients see ammo + reload state right away.
             if (gameEngine?.tryFire(localId, seq, nowHost) == true) pushGameSnapshotFromEngine()
+            gameEngine?.player(localId)?.let { if (it.magSize > 0) ammoAfter = it.ammoLeft }
         }
         if (matchRunning && !roomIsHost && r != null) {
             if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
                 predictedAmmoLeft = clientKnownAmmo - 1
+                ammoAfter = predictedAmmoLeft
+                predictedAtHostNs = nowHost
                 // Only predict an auto-reload when spare rounds remain (finite reserve can be empty).
                 if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
                     predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
@@ -1092,6 +1225,7 @@ class ArController(
             }
             r.send(ShotEventPacket(localId, seq, frameHost, rayOrigin, rayDir, weaponIndex))
         }
+        presentShot(seq, ammoAfter)
         // Alignment guard: if the camera panned/tilted or moved significantly since the detector
         // frame was captured, its boxes are not comparable to the current shot frame. Drop the
         // frame (treated like "no fresh detection": strict under 15 m, lenient beyond).
@@ -1154,7 +1288,7 @@ class ArController(
                 val ps = e.player(localId)
                 if (ps != null && ps.magSize > 0) {
                     if (ps.reloadEndHostNs != 0L && nowHost < ps.reloadEndHostNs) { triggerHeld = false; addFeed("RELOADING…") }
-                    else if (ps.ammoLeft <= 0) { triggerHeld = false; addFeed("MAG EMPTY — RELOADING") }
+                    else if (ps.ammoLeft <= 0) { triggerHeld = false; presentDryFire(); addFeed("MAG EMPTY — RELOADING") }
                     publishState()
                 }
                 return
@@ -1166,27 +1300,31 @@ class ArController(
             }
             val known = if (predictedAmmoLeft in 0..self.magSize) predictedAmmoLeft else self.ammoLeft
             if (known <= 0) {
-                triggerHeld = false; r.broadcastControl("reload"); addFeed("MAG EMPTY — RELOADING"); publishState(); return
+                triggerHeld = false; r.broadcastControl("reload"); presentDryFire(); addFeed("MAG EMPTY — RELOADING"); publishState(); return
             }
             clientKnownAmmo = known
         }
         val seq = ++lastShotSeq
         lastLocalFireHostNs = nowHost
         firePulseAtMs = SystemClock.uptimeMillis()
-        sound.fire()
         val weaponIndex = Weapons.indexOf(settings.weaponId)
+        var ammoAfter = 1
         if (matchRunning && roomIsHost) {
             if (gameEngine?.tryFire(localId, seq, nowHost) == true) pushGameSnapshotFromEngine()
+            gameEngine?.player(localId)?.let { if (it.magSize > 0) ammoAfter = it.ammoLeft }
         }
         if (matchRunning && !roomIsHost && r != null) {
             if (self != null && self.magSize > 0 && clientKnownAmmo > 0) {
                 predictedAmmoLeft = clientKnownAmmo - 1
+                ammoAfter = predictedAmmoLeft
+                predictedAtHostNs = nowHost
                 if (predictedAmmoLeft <= 0 && self.reserveAmmo != 0) {
                     predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
                 }
             }
             r.send(ShotEventPacket(localId, seq, nowHost, Vec3.ZERO, Vec3.FORWARD, weaponIndex))
         }
+        presentShot(seq, ammoAfter)
 
         // What does the camera see under the crosshair right now?
         val nowUptime = SystemClock.uptimeMillis()
@@ -1217,6 +1355,7 @@ class ArController(
                 else -> null
             }
             marker = label?.let { ArMarker(ArMarkerKind.BLOCKED, nowUptime, it) }
+            presentResolution(seq, if (result.reason == "BLOCKED_BY_DEAD_PLAYER" || result.reason == "TEAMMATE") com.realwar.core.combat.ShotResultKind.BLOCKED else com.realwar.core.combat.ShotResultKind.MISS)
             publishState()
             return
         }
@@ -1245,7 +1384,9 @@ class ArController(
      */
     fun setTriggerHeld(held: Boolean) {
         if (!held) {
+            if (triggerHeld) combatPresenter?.onTriggerReleased()
             triggerHeld = false
+            combatSustain = 0
             mainHandler.removeCallbacks(triggerRepeat)
             return
         }
@@ -1276,6 +1417,7 @@ class ArController(
         if (self.reloadEndHostNs > nowHost) return
         triggerHeld = false
         mainHandler.removeCallbacks(triggerRepeat)
+        ensureCombatTick()
         if (roomIsHost) {
             if (gameEngine?.reload(pid, nowHost) == true) {
                 pushGameSnapshotFromEngine()
@@ -1283,6 +1425,12 @@ class ArController(
             }
         } else {
             r.broadcastControl("reload")
+            // Start the reload presentation now instead of one snapshot later; the host still
+            // decides (a refused request expires after ClientPrediction.GRACE_NS).
+            if (self.reserveAmmo != 0 && predictedReloadEndHostNs <= nowHost) {
+                predictedReloadEndHostNs = nowHost + Weapons.byIndex(self.weaponId).reloadMs * 1_000_000L
+                predictedAtHostNs = nowHost
+            }
             publishState()
         }
     }
@@ -1363,13 +1511,13 @@ class ArController(
                             if (res.eliminated) ArMarkerKind.KILL else ArMarkerKind.HIT, nowUptime,
                             when { res.eliminated -> if (res.headshot) "HEADSHOT KILL" else "ELIMINATED"; res.headshot -> "HEADSHOT -${res.damage}"; else -> "HIT -${res.damage}" },
                         )
-                        if (res.eliminated) { sound.elimination(); addFeed("ELIMINATED ${nameOf(targetId)}"); addFeed("+1 ELIM"); onLocalKill() }
-                        else { sound.hitConfirm(); addFeed("HIT ${nameOf(targetId)} -${res.damage}") }
+                        if (res.eliminated) { presentResolution(shot.shotSeq, com.realwar.core.combat.ShotResultKind.ELIMINATION, resolution.targetDistanceMeters); addFeed("ELIMINATED ${nameOf(targetId)}"); addFeed("+1 ELIM"); onLocalKill() }
+                        else { presentResolution(shot.shotSeq, com.realwar.core.combat.ShotResultKind.TARGET_HIT, resolution.targetDistanceMeters); addFeed("HIT ${nameOf(targetId)} -${res.damage}") }
                         r?.send(HitAckPacket(localId, targetId, shot.shotSeq, true, res.damage, res.targetHealth, shooterId = localId))
                         pushGameSnapshotFromEngine()
                     } else {
                         marker = ArMarker(ArMarkerKind.BLOCKED, nowUptime, if (res?.reason == "SPAWN_PROTECTED") "SPAWN SHIELD" else res?.reason ?: "REJECTED")
-                        sound.hitBlocked()
+                        presentResolution(shot.shotSeq, if (res?.reason == "SPAWN_PROTECTED") com.realwar.core.combat.ShotResultKind.SHIELD else com.realwar.core.combat.ShotResultKind.BLOCKED, resolution.targetDistanceMeters)
                     }
                 }
                 matchRunning && !roomIsHost && r != null -> {
@@ -1383,11 +1531,11 @@ class ArController(
                         ),
                     )
                     marker = ArMarker(ArMarkerKind.HIT, nowUptime, "HIT CLAIM SENT")
-                    sound.hitConfirm()
+                    // Confirmation waits for the host's HitAck (no premature hit sound).
                 }
                 else -> {
                     marker = ArMarker(ArMarkerKind.HIT, nowUptime, "HIT")
-                    sound.hitConfirm()
+                    presentResolution(shot.shotSeq, com.realwar.core.combat.ShotResultKind.TARGET_HIT, resolution.targetDistanceMeters)
                     addFeed("FREE-FIRE HIT ${nameOf(targetId)} @ ${String.format(Locale.US, "%.1f", resolution.targetDistanceMeters ?: 0f)}m")
                 }
             }
@@ -1399,11 +1547,12 @@ class ArController(
                 else -> resolution.verdict.name
             }
             marker = ArMarker(ArMarkerKind.BLOCKED, nowUptime, "BLOCKED · $label")
-            sound.hitBlocked()
+            presentResolution(shot.shotSeq, com.realwar.core.combat.ShotResultKind.BLOCKED, resolution.targetDistanceMeters)
             addFeed("VETOED · $label (${nameOf(resolution.targetId ?: -1)})")
         } else {
-            // Geometry miss: no hit feedback, just debug/log.
+            // Geometry miss: no hit feedback. Real surfaces have no known material, so no impact either.
             marker = null
+            presentResolution(shot.shotSeq, com.realwar.core.combat.ShotResultKind.MISS)
         }
         publishState()
     }
@@ -1476,11 +1625,12 @@ class ArController(
                             if (kill) ArMarkerKind.KILL else ArMarkerKind.HIT, SystemClock.uptimeMillis(),
                             when { kill -> if (head) "HEADSHOT KILL" else "ELIMINATED"; head -> "HEADSHOT -${packet.damage}"; else -> "CONFIRMED -${packet.damage}" },
                         )
-                        if (kill) { sound.elimination(); addFeed("CONFIRMED ELIMINATION"); onLocalKill() } else addFeed("CONFIRMED HIT -${packet.damage}")
+                        presentResolution(packet.shotSeq, if (kill) com.realwar.core.combat.ShotResultKind.ELIMINATION else com.realwar.core.combat.ShotResultKind.TARGET_HIT)
+                        if (kill) { addFeed("CONFIRMED ELIMINATION"); onLocalKill() } else addFeed("CONFIRMED HIT -${packet.damage}")
                         publishState()
                     } else {
                         marker = ArMarker(ArMarkerKind.BLOCKED, SystemClock.uptimeMillis(), "CLAIM REJECTED")
-                        sound.hitBlocked()
+                        presentResolution(packet.shotSeq, com.realwar.core.combat.ShotResultKind.BLOCKED)
                         addFeed("HOST REJECTED CLAIM")
                         publishState()
                     }
@@ -1495,8 +1645,14 @@ class ArController(
                     val prev = gameSnapshot
                     gameSnapshot = snap
                     recordCareerIfEnded(snap)
-                    predictedAmmoLeft = -1
-                    predictedReloadEndHostNs = 0L
+                    // Keep a young local prediction when this snapshot predates our last shot or
+                    // reload request (see ClientPrediction); the host stays authoritative.
+                    val selfSnap = snap.players.firstOrNull { it.id == local }
+                    val kept = if (selfSnap == null || !selfSnap.alive || snap.phase != GamePhase.PLAYING || lastMatchSequenceForSound != snap.matchSequence) ClientPrediction.NONE
+                        else ClientPrediction(predictedAmmoLeft, predictedReloadEndHostNs, predictedAtHostNs)
+                            .reconcile(selfSnap.ammoLeft, selfSnap.reloadEndHostNs, r.localNowHostSynced())
+                    predictedAmmoLeft = kept.ammoLeft
+                    predictedReloadEndHostNs = kept.reloadEndHostNs
                     matchRunning = true
                     val seqChanged = lastMatchSequenceForSound != snap.matchSequence
                     if ((!prevRunning || seqChanged) && snap.phase == GamePhase.PLAYING) {

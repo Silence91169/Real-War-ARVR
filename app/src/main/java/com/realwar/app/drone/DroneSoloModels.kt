@@ -1,5 +1,9 @@
 package com.realwar.app.drone
 
+import com.realwar.core.combat.FireMode
+import com.realwar.core.combat.ReloadAction
+import com.realwar.core.combat.WeaponClass
+import com.realwar.core.combat.WeaponConfig
 import com.realwar.core.math.CameraModel
 import com.realwar.core.math.Vec3
 
@@ -10,7 +14,21 @@ data class DroneWeapon(
     val magSize: Int,
     val reloadMs: Long,
     val autoFire: Boolean = false,
+    val id: String = "drone_weapon",
+    val weaponClass: WeaponClass = WeaponClass.ASSAULT_RIFLE,
+    val reloadAction: ReloadAction = ReloadAction.MAGAZINE,
+    val pellets: Int = 1,
 ) {
+    /**
+     * State-machine config. Hold-to-fire is driven by the controller (one sim.fire() per accepted
+     * cycle), so the machine itself is single-press; the sim keeps its own cooldown check.
+     */
+    fun combatConfig(): WeaponConfig = WeaponConfig(
+        id = id, weaponClass = weaponClass, fireMode = FireMode.SEMI, cycleMs = cooldownMs.coerceAtLeast(1L),
+        magSize = magSize, reloadMs = reloadMs, equipMs = 0L, holdToRepeat = false, pellets = pellets,
+        reloadAction = reloadAction,
+    )
+
     init {
         require(damage > 0) { "damage must be positive" }
         require(cooldownMs >= 0L) { "cooldownMs must be >= 0" }
@@ -124,4 +142,11 @@ data class FireOutcome(
     val reloadStarted: Boolean = false,
     /** Empty/reloading click. */
     val dryFire: Boolean = false,
+    /** Shot id from the weapon state machine (0 when nothing fired). */
+    val shotId: Long = 0L,
+    /** Normalized screen position of the resolved impact (centre on a miss). */
+    val impactNx: Float = 0.5f,
+    val impactNy: Float = 0.5f,
+    /** Distance to the hit drone (m); NaN on a miss. */
+    val hitDistanceM: Float = Float.NaN,
 )

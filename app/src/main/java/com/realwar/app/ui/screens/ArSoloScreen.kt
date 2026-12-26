@@ -448,18 +448,21 @@ private fun ArSoloLive(graph: AppGraph, onExit: () -> Unit, onSimFallback: () ->
                 fov = 40.0,
                 reloadSignal = (sim.reloadStartMs / 100L).toInt(),
                 reloadStartedAtMs = reloadStartedUptime,
-                reloadDurationMs = if (reloading) weapon.reloadMs else 0L,
+                reloadDurationMs = if (reloading) (sim.reloadEndMs - sim.reloadStartMs).coerceAtLeast(1L) else 0L,
                 reloadEmpty = sim.ammoLeft <= 0,
                 aimMs = weapon.aimMs,
                 cooldownMs = weapon.cooldownMs,
                 autoFire = weapon.autoFire,
-                recoilScale = weapon.recoilScale,
+                recoilScale = weapon.recoilScale * controller.combat.recoilKick,
                 adsX = adsAnchor.x,
                 adsY = adsAnchor.y,
                 adsScale = adsAnchor.scale,
                 equipMs = weaponEquipMs(weapon.id),
             )
         }
+
+        // 3b. Cinematic tracers, muzzle flash and drone impact particles (shared combat FX pool).
+        com.realwar.app.ui.fx.CombatFxLayer(controller.combat.fx, Modifier.fillMaxSize())
 
         // 4. Wave / wave-clear banner.
         if (showBanner) WaveBannerOverlay(sim)

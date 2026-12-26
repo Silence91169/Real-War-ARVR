@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a combat test range that is not reachable from the production UI.
+     Launch: adb shell am start -n com.realwar.app.debug/com.realwar.app.debug.CombatRangeActivity -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.realwar.app.debug.CombatRangeActivity"
+            android:exported="true"
+            android:screenOrientation="landscape"
+            android:label="Combat Range (debug)" />
+    </application>
+</manifest>

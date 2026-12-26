@@ -130,11 +130,11 @@ def cooling_alert():
     return out
 
 
-write("laser_shot", laser())
-write("hit_confirm", hit_confirm())
-write("hit_blocked", hit_blocked())
-write("elimination", elimination())
-write("damage", damage())
+# retired by the combat overhaul (replaced by recorded CC0 cues): write("laser_shot", laser())
+# retired by the combat overhaul (replaced by recorded CC0 cues): write("hit_confirm", hit_confirm())
+# retired by the combat overhaul (replaced by recorded CC0 cues): write("hit_blocked", hit_blocked())
+# retired by the combat overhaul (replaced by recorded CC0 cues): write("elimination", elimination())
+# retired by the combat overhaul (replaced by recorded CC0 cues): write("damage", damage())
 write("respawn", respawn())
 write("ui_tap", ui_tap())
 write("match_start", match_start())
